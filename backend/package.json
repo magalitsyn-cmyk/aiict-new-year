@@ -1,0 +1,16 @@
+{
+  "name": "aiict-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API адвент-календаря Центра ИИЦТ: вход, чат, тайное голосование, push-уведомления",
+  "main": "index.js",
+  "scripts": {
+    "dev": "node dev-server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.637.0",
+    "@aws-sdk/lib-dynamodb": "3.637.0",
+    "web-push": "3.6.7"
+  }
+}

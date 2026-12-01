@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Разворачивает серверную часть в Yandex Cloud (идемпотентно):
+#   YDB serverless (база) → таблица в Document API → Cloud Function (API) → таймер для ежедневных уведомлений.
+# Требует: YC_SA_JSON (авторизованный ключ сервисного аккаунта), YC_FOLDER_ID,
+#          AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (статический ключ того же аккаунта), BUCKET.
+set -euo pipefail
+
+DB=aiict
+FN=aiict-api
+TRIGGER=aiict-daily
+SITE_URL="https://${BUCKET}.website.yandexcloud.net/"
+
+echo "::group::Установка yc CLI"
+curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n >/dev/null
+export PATH="$HOME/yc/bin:$PATH"
+umask 077
+printf '%s' "$YC_SA_JSON" > "$RUNNER_TEMP/sa.json"
+yc config set service-account-key "$RUNNER_TEMP/sa.json"
+yc config set folder-id "$YC_FOLDER_ID"
+SA_ID=$(jq -r .service_account_id "$RUNNER_TEMP/sa.json")
+yc --version
+echo "::endgroup::"
+
+echo "::group::База данных YDB serverless"
+if ! yc ydb database get --name "$DB" >/dev/null 2>&1; then
+  yc ydb database create --name "$DB" --serverless --description "Адвент-календарь ИИЦТ"
+fi
+for i in $(seq 1 60); do
+  st=$(yc ydb database get --name "$DB" --format json | jq -r .status)
+  [ "$st" = "RUNNING" ] && break
+  echo "Статус базы: $st, ждём…"; sleep 5
+done
+DOCAPI=$(yc ydb database get --name "$DB" --format json | jq -r .document_api_endpoint)
+echo "Document API: $DOCAPI"
+if ! aws dynamodb describe-table --table-name aiict --endpoint-url "$DOCAPI" >/dev/null 2>&1; then
+  aws dynamodb create-table --table-name aiict --endpoint-url "$DOCAPI" \
+    --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S \
+    --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE >/dev/null
+  echo "Таблица создана"
+fi
+echo "::endgroup::"
+
+echo "::group::Cloud Function"
+yc serverless function get --name "$FN" >/dev/null 2>&1 || yc serverless function create --name "$FN" --description "API адвент-календаря ИИЦТ"
+yc serverless function allow-unauthenticated-invoke --name "$FN" >/dev/null
+FID=$(yc serverless function get --name "$FN" --format json | jq -r .id)
+
+PKG="$RUNNER_TEMP/fn"
+rm -rf "$PKG" && mkdir -p "$PKG"
+cp backend/index.js backend/store.js backend/package.json "$PKG/"
+cp data.js "$PKG/data.js"
+(cd "$PKG" && zip -qr ../fn.zip .)
+
+ENV_VARS="DOCAPI_ENDPOINT=$DOCAPI,DB_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID,DB_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY,SITE_URL=$SITE_URL,BUCKET=$BUCKET"
+deploy_version() {
+  yc serverless function version create --function-name "$FN" --runtime "$1" --entrypoint index.handler \
+    --memory 128m --execution-timeout 20s --source-path "$RUNNER_TEMP/fn.zip" --environment "$ENV_VARS" >/dev/null
+}
+deploy_version nodejs22 || { echo "nodejs22 недоступен, пробуем nodejs18"; deploy_version nodejs18; }
+echo "Функция: $FID"
+echo "::endgroup::"
+
+echo "::group::Таймер ежедневных уведомлений (09:00 МСК, пн–пт)"
+if ! yc serverless trigger get --name "$TRIGGER" >/dev/null 2>&1; then
+  yc serverless trigger create timer --name "$TRIGGER" --cron-expression '0 6 ? * MON-FRI *' \
+    --invoke-function-id "$FID" --invoke-function-service-account-id "$SA_ID" >/dev/null
+  echo "Таймер создан"
+fi
+echo "::endgroup::"
+
+rm -f "$RUNNER_TEMP/sa.json"
+echo "API_URL=https://functions.yandexcloud.net/$FID" >> "$GITHUB_ENV"

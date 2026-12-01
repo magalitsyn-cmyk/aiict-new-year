@@ -1,0 +1,720 @@
+"use strict";
+// API адвент-календаря Центра ИИЦТ (Yandex Cloud Functions).
+// Один HTTP-обработчик: POST с JSON { action, token, ... }. Плюс таймер для ежедневных push-уведомлений.
+const crypto = require("crypto");
+const webpush = require("web-push");
+const D = require("./data.js");
+const store = require("./store.js");
+
+const MSK = 3 * 3600 * 1000;
+const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
+const now = () => (process.env.NOW_OVERRIDE ? new Date(process.env.NOW_OVERRIDE) : new Date());
+// Итоги открываются в 00:00 по Москве в день оглашения; до этого голос можно менять
+const RESULTS_AT = Date.UTC(D.YEAR, 11, D.VOTE_RESULTS_DAY) - MSK;
+const voteOpen = () => now().getTime() < RESULTS_AT;
+const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
+const lettersOpen = () => now().getTime() >= LETTERS_AT;
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const fail = (status, msg) => { throw new HttpError(status, msg); };
+
+/* ===== Пользователи ===== */
+const NAME_RE = /^[A-Za-zА-Яа-яЁё]+(?:[ '\-][A-Za-zА-Яа-яЁё]+)*$/;
+function cleanName(s, label) {
+  const v = String(s || "").trim().replace(/\s+/g, " ");
+  if (!v) fail(400, `Укажите ${label}`);
+  if (v.length > 40 || !NAME_RE.test(v)) fail(400, `${label[0].toUpperCase() + label.slice(1)}: только буквы, дефис или пробел`);
+  return v.split(/([ \-'])/).map((p) => (p.length > 1 || /[A-Za-zА-Яа-яЁё]/.test(p) ? p[0].toUpperCase() + p.slice(1).toLowerCase() : p)).join("");
+}
+const userId = (last, first) => `${last}|${first}`.toLowerCase().replace(/ё/g, "е");
+const displayName = (u) => `${u.last} ${u.first}`;
+function checkPin(pin, { strict } = {}) {
+  const p = String(pin || "");
+  // Новые PIN-коды — ровно 6 цифр: по PIN-коду без имени входят, поэтому короткие легко подобрать.
+  // Старые PIN-коды из 4–5 цифр продолжают работать.
+  if (strict ? !/^\d{6}$/.test(p) : !/^\d{4,6}$/.test(p)) fail(400, strict ? "PIN-код — ровно 6 цифр" : "PIN-код — от 4 до 6 цифр");
+  return p;
+}
+const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString("hex");
+const pinMatches = (u, pin) => crypto.timingSafeEqual(Buffer.from(hashPin(pin, u.salt), "hex"), Buffer.from(u.hash, "hex"));
+
+// Секрет сервера для индекса PIN-кодов: по PIN-коду быстро находим пользователя, сам PIN не хранится
+let pepper;
+async function getPepper() {
+  if (pepper) return pepper;
+  try { await store.put({ pk: "config", sk: "pepper", value: crypto.randomBytes(32).toString("hex") }, { ifNotExists: true }); }
+  catch (e) { if (e.code !== "EXISTS") throw e; }
+  pepper = (await store.get("config", "pepper")).value;
+  return pepper;
+}
+const pinKey = async (pin) => crypto.createHmac("sha256", await getPepper()).update("pin:" + pin).digest("hex");
+
+// Ограничение попыток по IP: перебор PIN-кодов и проверка «занят ли PIN» при регистрации
+const RL_MAX = 10, RL_WINDOW = 15 * 60 * 1000;
+async function rateCheck(ip) {
+  const r = await store.get("rl", ip);
+  if (r && r.until > Date.now() && r.n >= RL_MAX) fail(429, "Слишком много попыток. Попробуйте через 15 минут");
+}
+async function rateFail(ip) {
+  let r = await store.get("rl", ip);
+  if (!r || r.until <= Date.now()) r = { pk: "rl", sk: ip, n: 0, until: Date.now() + RL_WINDOW };
+  r.n += 1;
+  await store.put(r);
+}
+
+// Администраторы — список id «фамилия|имя» через запятую (переменная ADMINS)
+const ADMINS = new Set((process.env.ADMINS || "галицын|максим").split(",").map((x) => x.trim().toLowerCase().replace(/ё/g, "е")).filter(Boolean));
+const isAdmin = (u) => ADMINS.has(u.sk);
+
+// sv — версия сессий пользователя: при сбросе PIN увеличивается, и все старые входы перестают действовать
+async function newSession(u) {
+  const token = crypto.randomBytes(24).toString("base64url");
+  await store.put({ pk: "session", sk: token, uid: u.sk, sv: u.sv || 0, at: Date.now() });
+  return { token, user: publicUser(u) };
+}
+const publicUser = (u) => ({
+  id: u.sk, last: u.last, first: u.first, name: displayName(u), joined: u.joined || [],
+  ...(isAdmin(u) ? { admin: true } : {}), ...(u.mustChange ? { mustChange: true } : {}),
+});
+
+async function auth(token) {
+  if (!token) fail(401, "Нужно войти");
+  const s = await store.get("session", String(token));
+  if (!s) fail(401, "Сессия истекла, войдите снова");
+  const u = await store.get("user", s.uid);
+  if (!u || (s.sv || 0) !== (u.sv || 0)) { await store.del("session", s.sk); fail(401, "Сессия истекла, войдите снова"); }
+  return u;
+}
+
+// Все, кому подходит PIN: по индексу и среди старых аккаунтов (зарегистрированы по ФИО, ещё без индекса)
+async function findByPin(pin) {
+  const key = await pinKey(pin);
+  const found = [];
+  const idx = await store.get("pin", key);
+  if (idx) {
+    const u = await store.get("user", idx.uid);
+    if (u && pinMatches(u, pin)) found.push(u);
+  }
+  for (const u of await store.query("user")) {
+    if (!u.pinKey && pinMatches(u, pin)) found.push(u);
+  }
+  return { key, found };
+}
+
+// Назначить пользователю PIN: он должен быть уникальным, индекс PIN-кодов обновляется.
+// false — PIN-код занят другим участником.
+async function setPin(u, pin) {
+  const { key, found } = await findByPin(pin);
+  if (found.some((x) => x.sk !== u.sk)) return false;
+  try { await store.put({ pk: "pin", sk: key, uid: u.sk }, { ifNotExists: true }); }
+  catch (e) {
+    if (e.code !== "EXISTS") throw e;
+    // Запись индекса осталась от удалённого пользователя или старого PIN — владельца у этого PIN нет
+    if ((await store.get("pin", key))?.uid !== u.sk) await store.put({ pk: "pin", sk: key, uid: u.sk });
+  }
+  if (u.pinKey && u.pinKey !== key) await store.del("pin", u.pinKey);
+  u.salt = crypto.randomBytes(16).toString("hex");
+  u.hash = hashPin(pin, u.salt);
+  u.pinKey = key;
+  return true;
+}
+
+async function changePin(u, { old, pin }, ip) {
+  pin = checkPin(pin, { strict: true });
+  await rateCheck(ip);
+  if (!u.mustChange && !pinMatches(u, checkPin(old))) { await rateFail(ip); fail(403, "Текущий PIN-код указан неверно"); }
+  if (!(await setPin(u, pin))) { await rateFail(ip); fail(422, "Этот PIN-код уже занят. Придумайте другой"); }
+  delete u.mustChange;
+  await store.put(u);
+  return { user: publicUser(u) };
+}
+
+async function register({ last, first, pin }, ip) {
+  last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin, { strict: true });
+  await rateCheck(ip);
+  const sk = userId(last, first);
+  if (await store.get("user", sk)) fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+  const { key, found } = await findByPin(pin);
+  try {
+    if (found.length) { const e = new Error("exists"); e.code = "EXISTS"; throw e; }
+    await store.put({ pk: "pin", sk: key, uid: sk }, { ifNotExists: true });
+  } catch (e) {
+    if (e.code !== "EXISTS") throw e;
+    await rateFail(ip);
+    fail(422, "Этот PIN-код уже занят. Придумайте другой");
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], sv: 0, at: Date.now() };
+  try { await store.put(u, { ifNotExists: true }); }
+  catch (e) {
+    await store.del("pin", key);
+    if (e.code === "EXISTS") fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+    throw e;
+  }
+  return newSession(u);
+}
+
+async function login({ pin }, ip) {
+  pin = checkPin(pin);
+  await rateCheck(ip);
+  const { key, found } = await findByPin(pin);
+  if (!found.length) { await rateFail(ip); fail(403, "Неверный PIN-код"); }
+  if (found.length > 1) fail(409, "Такой PIN-код у нескольких участников. Напишите организаторам, чтобы его сменить");
+  const u = found[0];
+  if (!u.pinKey) {
+    // Старый аккаунт: добавляем PIN-код в индекс, дальше вход будет мгновенным
+    try { await store.put({ pk: "pin", sk: key, uid: u.sk }, { ifNotExists: true }); u.pinKey = key; await store.put(u); }
+    catch (e) { if (e.code !== "EXISTS") throw e; }
+  }
+  return newSession(u);
+}
+
+/* ===== Вход по биометрии (WebAuthn, passkeys) ===== */
+// Ключ создаёт устройство (Face ID, Touch ID, отпечаток, Windows Hello); сервер хранит только открытый ключ.
+const b64u = (b) => Buffer.from(b).toString("base64url");
+const fromB64u = (s) => Buffer.from(String(s || ""), "base64url");
+const sha256 = (b) => crypto.createHash("sha256").update(b).digest();
+const CHALLENGE_TTL = 5 * 60 * 1000;
+const SITE_ORIGIN = new URL(SITE).origin;
+const allowedOrigin = (o) => o === SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o);
+
+async function newChallenge(kind, uid) {
+  const challenge = b64u(crypto.randomBytes(32));
+  await store.put({ pk: "chal", sk: challenge, kind, uid: uid || null, at: Date.now() });
+  return challenge;
+}
+// Проверка clientDataJSON и authenticatorData; одноразовый challenge удаляется
+async function checkCeremony(kind, { clientDataJSON, authenticatorData }) {
+  let cd;
+  try { cd = JSON.parse(fromB64u(clientDataJSON).toString("utf8")); } catch { fail(400, "Некорректный ответ устройства"); }
+  if (cd.type !== (kind === "reg" ? "webauthn.create" : "webauthn.get")) fail(400, "Некорректный ответ устройства");
+  const ch = await store.get("chal", String(cd.challenge));
+  if (!ch || ch.kind !== kind) fail(400, "Запрос устарел, попробуйте ещё раз");
+  await store.del("chal", ch.sk);
+  if (Date.now() - ch.at > CHALLENGE_TTL) fail(400, "Запрос устарел, попробуйте ещё раз");
+  if (!allowedOrigin(cd.origin)) fail(400, "Неизвестный адрес сайта");
+  const ad = fromB64u(authenticatorData);
+  if (ad.length < 37) fail(400, "Некорректный ответ устройства");
+  const rpId = new URL(cd.origin).hostname;
+  if (!ad.subarray(0, 32).equals(sha256(rpId))) fail(400, "Ключ создан для другого сайта");
+  const flags = ad[32];
+  if (!(flags & 0x01) || !(flags & 0x04)) fail(400, "Устройство не подтвердило личность (биометрия или код)");
+  return { ch, ad, rpId, signCount: ad.readUInt32BE(33) };
+}
+
+async function passkeyOptions(u) {
+  const creds = (await store.query("cred")).filter((c) => c.uid === u.sk);
+  return {
+    challenge: await newChallenge("reg", u.sk),
+    user: { id: b64u(sha256("user:" + u.sk).subarray(0, 16)), name: displayName(u), displayName: displayName(u) },
+    exclude: creds.map((c) => c.sk),
+  };
+}
+async function passkeyAdd(u, { id, publicKey, alg, clientDataJSON, authenticatorData }) {
+  const { ch, signCount } = await checkCeremony("reg", { clientDataJSON, authenticatorData });
+  if (ch.uid !== u.sk) fail(400, "Запрос устарел, попробуйте ещё раз");
+  if (!id || String(id).length > 1400) fail(400, "Некорректный ключ");
+  try { crypto.createPublicKey({ key: fromB64u(publicKey), format: "der", type: "spki" }); }
+  catch { fail(400, "Устройство не поддерживается: обновите браузер"); }
+  await store.put({ pk: "cred", sk: String(id), uid: u.sk, publicKey: String(publicKey), alg: Number(alg) || -7, signCount, at: Date.now() });
+  return { ok: true, id };
+}
+async function passkeyLoginOptions() {
+  return { challenge: await newChallenge("auth") };
+}
+async function passkeyLogin({ id, clientDataJSON, authenticatorData, signature }, ip) {
+  await rateCheck(ip);
+  const cred = await store.get("cred", String(id || ""));
+  if (!cred) { await rateFail(ip); fail(404, "Биометрия для этого устройства не настроена. Войдите по PIN-коду"); }
+  const { signCount } = await checkCeremony("auth", { clientDataJSON, authenticatorData });
+  const key = crypto.createPublicKey({ key: fromB64u(cred.publicKey), format: "der", type: "spki" });
+  const data = Buffer.concat([fromB64u(authenticatorData), sha256(fromB64u(clientDataJSON))]);
+  const algo = cred.alg === -8 ? null : "sha256"; // Ed25519 без хеша; ES256 и RS256 — SHA-256
+  let ok = false;
+  try { ok = crypto.verify(algo, data, key, fromB64u(signature)); } catch { ok = false; }
+  if (!ok) { await rateFail(ip); fail(403, "Не удалось подтвердить вход. Войдите по PIN-коду"); }
+  if (signCount && cred.signCount && signCount <= cred.signCount) fail(403, "Ключ устройства мог быть скопирован. Войдите по PIN-коду");
+  const u = await store.get("user", cred.uid);
+  if (!u) fail(404, "Пользователь не найден");
+  if (signCount) { cred.signCount = signCount; await store.put(cred); }
+  return newSession(u);
+}
+async function passkeyRemove(u, { id }) {
+  const c = await store.get("cred", String(id || ""));
+  if (c && c.uid === u.sk) await store.del("cred", c.sk);
+  return { ok: true };
+}
+
+/* ===== Голосование ===== */
+async function listUsers() {
+  return (await store.query("user")).map((u) => ({ id: u.sk, name: displayName(u) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+}
+
+async function tally() {
+  const [votes, users] = await Promise.all([store.query("vote"), listUsers()]);
+  const names = Object.fromEntries(users.map((u) => [u.id, u.name]));
+  const count = (role) => {
+    const c = {};
+    for (const v of votes) if (v[role] && names[v[role]]) c[v[role]] = (c[v[role]] || 0) + 1;
+    return Object.entries(c).map(([id, n]) => ({ id, name: names[id], votes: n }))
+      .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, "ru"));
+  };
+  return { voters: votes.filter((v) => v.dm || v.sn).length, dm: count("dm"), sn: count("sn") };
+}
+
+async function voteGet(u) {
+  const [mine, users] = await Promise.all([store.get("vote", u.sk), listUsers()]);
+  const open = voteOpen();
+  const res = {
+    open, resultsAt: RESULTS_AT,
+    candidates: users.filter((x) => x.id !== u.sk),
+    my: { dm: mine?.dm || null, sn: mine?.sn || null },
+  };
+  const t = await tally();
+  res.voters = t.voters; // только число проголосовавших — без имён
+  if (!open) { res.results = { dm: t.dm, sn: t.sn }; }
+  return res;
+}
+
+async function voteSet(u, { dm, sn }) {
+  if (!voteOpen()) fail(403, "Голосование завершено");
+  const ids = new Set((await listUsers()).map((x) => x.id));
+  for (const [v, label] of [[dm, "Деда Мороза"], [sn, "Снегурочки"]]) {
+    if (v == null || v === "") continue;
+    if (!ids.has(v)) fail(400, `Кандидат на роль ${label} не найден`);
+    if (v === u.sk) fail(400, "Нельзя голосовать за себя");
+  }
+  if (dm && sn && dm === sn) fail(400, "Один человек не может быть и Дедом Морозом, и Снегурочкой");
+  await store.put({ pk: "vote", sk: u.sk, dm: dm || null, sn: sn || null, at: Date.now() });
+  return voteGet(u);
+}
+
+/* ===== Ящик Деда Мороза ===== */
+// Одно письмо на человека. До дня финала письма видит только автор, потом — все (подпись только по желанию автора).
+async function letterGet(u) {
+  const [mine, all] = await Promise.all([store.get("letter", u.sk), store.query("letter")]);
+  const res = {
+    open: lettersOpen(), opensAt: LETTERS_AT, count: all.length,
+    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at } : null,
+  };
+  if (res.open) {
+    // Случайный, но стабильный порядок — авторов нельзя угадать по времени отправки
+    const key = (l) => crypto.createHash("sha256").update("order:" + l.sk).digest("hex");
+    res.letters = all.sort((a, b) => (key(a) < key(b) ? -1 : 1))
+      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk }));
+  }
+  return res;
+}
+async function letterSet(u, { text, signed }) {
+  if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
+  const t = String(text || "").trim();
+  if (t.length < 3) fail(400, "Напишите хотя бы пару слов");
+  if (t.length > 2000) fail(400, "Письмо длиннее 2000 символов");
+  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), at: Date.now() });
+  return letterGet(u);
+}
+async function letterDelete(u) {
+  if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
+  await store.del("letter", u.sk);
+  return letterGet(u);
+}
+
+/* ===== Новогодний плейлист (Яндекс Музыка) ===== */
+// Одна песня на человека; ссылку можно заменить или удалить. Список видят все.
+const YM_HOST = /^(?:www\.)?music\.yandex\.(?:ru|com|by|kz|uz)$/;
+function parseYandexMusic(raw) {
+  let url;
+  try { url = new URL(String(raw || "").trim()); } catch { fail(400, "Вставьте ссылку на песню в Яндекс Музыке"); }
+  if (!/^https?:$/.test(url.protocol) || !YM_HOST.test(url.hostname)) fail(400, "Нужна ссылка на music.yandex.ru");
+  const p = url.pathname.replace(/\/+$/, "");
+  let m;
+  if ((m = p.match(/^\/album\/(\d+)\/track\/(\d+)$/))) return { album: m[1], track: m[2] };
+  if ((m = p.match(/^\/track\/(\d+)$/))) return { album: null, track: m[1] };
+  // Ссылка со страницы сингла или альбома — песню найдём внутри альбома
+  if ((m = p.match(/^\/album\/(\d+)$/))) return { album: m[1], track: null };
+  fail(400, "Это не ссылка на песню. В Яндекс Музыке откройте песню → «Поделиться» → «Скопировать ссылку»");
+}
+
+// Данные из API Яндекс Музыки (функция работает в России; из-за рубежа API закрыт)
+const YM_API = process.env.YM_API || "https://api.music.yandex.net";
+async function ymGet(path) {
+  try {
+    const r = await fetch(YM_API + path, { headers: { "Accept-Language": "ru", "User-Agent": "aiict-advent" }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) { console.warn("ym", path, r.status); return null; }
+    return (await r.json())?.result ?? null;
+  } catch (e) { console.warn("ym", path, e.message); return null; }
+}
+const trackTitle = (t) => {
+  const artists = (t.artists || []).map((a) => a?.name).filter(Boolean).join(", ");
+  const name = t.version ? `${t.title} (${t.version})` : t.title;
+  return (artists ? `${artists} — ${name}` : name).slice(0, 120);
+};
+const norm = (x) => String(x || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+
+// Ссылка (+ название, если вписано) → { album, track, title }. title — из Яндекс Музыки, если удалось узнать.
+async function resolveSong(url, typed) {
+  const s = parseYandexMusic(url);
+  if (s.track) {
+    if (typed && s.album) return { ...s, title: null }; // всё известно, API не нужен
+    const t = (await ymGet(`/tracks/${s.track}`))?.[0];
+    return { album: s.album || (t?.albums?.[0]?.id ? String(t.albums[0].id) : null), track: s.track, title: t?.title ? trackTitle(t) : null };
+  }
+  const a = await ymGet(`/albums/${s.album}/with-tracks`);
+  const tracks = (a?.volumes || []).flat().filter((t) => t?.id && t.title);
+  if (!tracks.length) fail(400, "Это ссылка на альбом, а песню в нём найти не удалось. Откройте саму песню → «⋯» → «Поделиться» → «Скопировать ссылку»");
+  let t = tracks.length === 1 ? tracks[0] : null;
+  if (!t && typed) {
+    const q = norm(typed);
+    t = tracks.find((x) => norm(x.title) === q) || tracks.find((x) => q.includes(norm(x.title)) || norm(x.title).includes(q));
+  }
+  if (!t) fail(400, `Это ссылка на альбом «${a.title}» (${tracks.length} песен). Впишите название нужной песни или скопируйте ссылку на саму песню`);
+  return { album: s.album, track: String(t.id), title: trackTitle(t) };
+}
+
+async function songLookup({ url, title }) {
+  const r = await resolveSong(url, String(title || "").trim());
+  if (!r.title) fail(404, "Не удалось узнать название. Впишите его вручную");
+  return r;
+}
+
+const ymLink = (s) => `https://music.yandex.ru${s.album ? `/album/${s.album}` : ""}/track/${s.track}`;
+
+async function songList(u) {
+  const all = await store.query("song");
+  const songs = all.sort((a, b) => a.at - b.at).map((s) => ({
+    uid: s.sk, name: s.name, title: s.title, album: s.album, track: s.track, url: ymLink(s), at: s.at, mine: s.sk === u.sk,
+  }));
+  return { songs, my: songs.find((s) => s.mine) || null };
+}
+async function songSet(u, { url, title }) {
+  let t = String(title || "").trim().replace(/\s+/g, " ");
+  const r = await resolveSong(url, t);
+  if (!t) t = r.title || "";
+  const s = { album: r.album, track: r.track };
+  if (t.length < 2) fail(400, "Не удалось узнать название. Впишите исполнителя и название вручную");
+  if (t.length > 120) fail(400, "Название длиннее 120 символов");
+  const old = await store.get("song", u.sk);
+  await store.put({ pk: "song", sk: u.sk, name: displayName(u), title: t, album: s.album, track: s.track, at: old?.at || Date.now() });
+  return songList(u);
+}
+async function songDelete(u) {
+  await store.del("song", u.sk);
+  return songList(u);
+}
+
+/* ===== Фотоальбом и голосование за лучшее фото ===== */
+// Файлы лежат в публичном бакете сайта (photos/…), список и голоса — в базе.
+// Браузер загружает фото напрямую в Object Storage по подписанной ссылке (SigV4), функция файлы не пропускает через себя.
+const S3_HOST = "storage.yandexcloud.net";
+const PHOTO_BUCKET = process.env.BUCKET || "";
+const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const PHOTOS_PER_USER = 30;
+const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
+
+const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
+// Подписанная ссылка (query-string SigV4, подписан только заголовок host)
+function presign({ method, host, path, expires, accessKey, secretKey, region = "ru-central1", service = "s3", date = new Date() }) {
+  const amzDate = date.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const day = amzDate.slice(0, 8);
+  const scope = `${day}/${region}/${service}/aws4_request`;
+  const q = {
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKey}/${scope}`,
+    "X-Amz-Date": amzDate, "X-Amz-Expires": String(expires), "X-Amz-SignedHeaders": "host",
+  };
+  const query = Object.keys(q).sort().map((k) => `${rfc3986(k)}=${rfc3986(q[k])}`).join("&");
+  const canonPath = path.split("/").map(rfc3986).join("/");
+  const canon = [method, canonPath, query, `host:${host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canon).toString("hex")].join("\n");
+  const kSign = [day, region, service, "aws4_request"].reduce((k, d) => hmac(k, d), "AWS4" + secretKey);
+  return `https://${host}${canonPath}?${query}&X-Amz-Signature=${hmac(kSign, toSign).toString("hex")}`;
+}
+
+// Без бакета (локальный запуск) файлы принимает dev-server по адресу /dev-photos/
+const photoStorage = {
+  local: !PHOTO_BUCKET || !process.env.DB_ACCESS_KEY_ID,
+  publicUrl(key) { return this.local ? `/dev-photos/${key}` : `https://${S3_HOST}/${PHOTO_BUCKET}/${key}`; },
+  signed(method, key, expires = PHOTO_URL_TTL) {
+    if (this.local) return `/dev-photos/${key}`;
+    return presign({ method, host: S3_HOST, path: `/${PHOTO_BUCKET}/${key}`, expires,
+      accessKey: process.env.DB_ACCESS_KEY_ID, secretKey: process.env.DB_SECRET_ACCESS_KEY });
+  },
+  async exists(key) {
+    if (this.local) return (globalThis.__devPhotos || new Map()).has(key);
+    const r = await fetch(this.signed("HEAD", key, 60), { method: "HEAD", signal: AbortSignal.timeout(5000) });
+    return r.ok;
+  },
+  async remove(key) {
+    if (this.local) { globalThis.__devPhotos?.delete(key); return; }
+    await fetch(this.signed("DELETE", key, 60), { method: "DELETE", signal: AbortSignal.timeout(5000) }).catch(() => {});
+  },
+};
+
+async function photoList(u) {
+  const [photos, votes, users] = await Promise.all([store.query("photo"), store.query("photovote"), store.query("user")]);
+  const exists = new Set(users.map((x) => x.sk));
+  const ready = photos.filter((p) => p.ready);
+  const ids = new Set(ready.map((p) => p.sk));
+  const counts = {};
+  let my = null;
+  for (const v of votes) {
+    if (!ids.has(v.photo) || !exists.has(v.sk)) continue;
+    counts[v.photo] = (counts[v.photo] || 0) + 1;
+    if (v.sk === u.sk) my = v.photo;
+  }
+  const admin = isAdmin(u);
+  const list = ready.map((p) => ({
+    id: p.sk, url: photoStorage.publicUrl(p.key), name: p.name, at: p.at, votes: counts[p.sk] || 0,
+    mine: p.uid === u.sk, canDelete: p.uid === u.sk || admin,
+  })).sort((a, b) => b.votes - a.votes || b.at - a.at);
+  return { photos: list, my, voters: votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: PHOTOS_PER_USER };
+}
+
+async function photoUpload(u, { type }) {
+  const ext = PHOTO_TYPES[type];
+  if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
+  // Незавершённые загрузки старше часа не считаются
+  const mine = (await store.query("photo")).filter((p) => p.uid === u.sk && (p.ready || Date.now() - p.at < 3600e3));
+  if (mine.length >= PHOTOS_PER_USER) fail(429, `Можно загрузить не больше ${PHOTOS_PER_USER} фото`);
+  const id = `${String(Date.now()).padStart(13, "0")}-${crypto.randomBytes(4).toString("hex")}`;
+  const key = `photos/${id}.${ext}`;
+  // Черновик: в альбом попадёт после подтверждения загрузки (photo.add)
+  await store.put({ pk: "photo", sk: id, uid: u.sk, name: displayName(u), key, ready: false, at: Date.now() });
+  return { id, url: photoStorage.signed("PUT", key) };
+}
+
+async function photoAdd(u, { id }) {
+  const p = await store.get("photo", String(id || ""));
+  if (!p || p.uid !== u.sk) fail(404, "Фото не найдено");
+  if (!p.ready) {
+    if (!(await photoStorage.exists(p.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
+    p.ready = true;
+    p.at = Date.now();
+    await store.put(p);
+  }
+  return photoList(u);
+}
+
+async function photoVote(u, { id }) {
+  const target = id ? String(id) : null;
+  if (!target) { await store.del("photovote", u.sk); return photoList(u); }
+  const p = await store.get("photo", target);
+  if (!p || !p.ready) fail(404, "Фото не найдено");
+  if (p.uid === u.sk) fail(400, "За своё фото голосовать нельзя");
+  await store.put({ pk: "photovote", sk: u.sk, photo: target, at: Date.now() });
+  return photoList(u);
+}
+
+async function photoDelete(u, { id }) {
+  const p = await store.get("photo", String(id || ""));
+  if (!p) fail(404, "Фото не найдено");
+  if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Удалить фото может только автор или администратор");
+  await photoStorage.remove(p.key);
+  await store.del("photo", p.sk);
+  if (p.uid !== u.sk) console.log(`admin ${u.sk}: deleted photo ${p.sk} of ${p.uid}`);
+  return photoList(u);
+}
+
+/* ===== Чат ===== */
+async function chatList(u, { after }) {
+  if (after) return { messages: (await store.query("chat", { after: String(after), limit: 200 })).map(msgOut) };
+  const last = await store.query("chat", { desc: true, limit: 100 });
+  return { messages: last.reverse().map(msgOut) };
+}
+const msgOut = (m) => ({ id: m.sk, uid: m.uid, name: m.name, text: m.text, ts: m.ts });
+
+async function chatSend(u, { text }) {
+  const t = String(text || "").trim();
+  if (!t) fail(400, "Пустое сообщение");
+  if (t.length > 1000) fail(400, "Сообщение длиннее 1000 символов");
+  const ts = Date.now();
+  const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: displayName(u), text: t, ts };
+  await store.put(m);
+  await sendPush((s) => s.chat && s.uid !== u.sk, { title: `💬 ${m.name}`, body: t.slice(0, 140), tag: "chat", url: SITE + "#chat" });
+  return { message: msgOut(m) };
+}
+
+/* ===== Push-уведомления (Web Push, VAPID) ===== */
+let vapid;
+async function getVapid() {
+  if (vapid) return vapid;
+  let c = await store.get("config", "vapid");
+  if (!c) {
+    const k = webpush.generateVAPIDKeys();
+    try { await store.put({ pk: "config", sk: "vapid", publicKey: k.publicKey, privateKey: k.privateKey }, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
+    c = await store.get("config", "vapid");
+  }
+  vapid = c;
+  webpush.setVapidDetails(SITE.replace(/\/$/, ""), c.publicKey, c.privateKey);
+  return c;
+}
+const subKey = (endpoint) => crypto.createHash("sha256").update(String(endpoint)).digest("hex").slice(0, 40);
+
+async function pushSubscribe(u, { sub, chat }) {
+  if (!sub || !sub.endpoint || !sub.keys) fail(400, "Некорректная подписка");
+  await store.put({ pk: "sub", sk: subKey(sub.endpoint), uid: u.sk, sub, chat: !!chat, at: Date.now() });
+  return { ok: true };
+}
+async function pushUnsubscribe(u, { endpoint }) {
+  const s = await store.get("sub", subKey(endpoint));
+  if (s && s.uid === u.sk) await store.del("sub", s.sk);
+  return { ok: true };
+}
+async function sendPush(filter, payload) {
+  await getVapid();
+  const subs = (await store.query("sub")).filter(filter);
+  const results = await Promise.allSettled(subs.map((s) =>
+    webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 6 * 3600 }).catch(async (e) => {
+      if (e.statusCode === 404 || e.statusCode === 410) await store.del("sub", s.sk);
+      throw e;
+    })));
+  return { sent: results.filter((r) => r.status === "fulfilled").length, total: subs.length };
+}
+
+// Ежедневное уведомление (таймер в 09:00 по Москве, пн–пт)
+async function dailyPush() {
+  const m = new Date(now().getTime() + MSK);
+  if (m.getUTCFullYear() !== D.YEAR || m.getUTCMonth() !== 11) return { skipped: "не декабрь" };
+  const day = D.DAYS.find((d) => d.d === m.getUTCDate());
+  if (!day) return { skipped: "нет события" };
+  let body = day.text.length > 160 ? day.text.slice(0, 157) + "…" : day.text;
+  if (day.d === D.VOTE_RESULTS_DAY) {
+    const t = await tally();
+    const w = (arr) => (arr.length ? arr.filter((x) => x.votes === arr[0].votes).map((x) => x.name).join(", ") : "—");
+    body = `Дед Мороз: ${w(t.dm)}. Снегурочка: ${w(t.sn)}.`;
+  } else if (day.d === D.LETTERS_OPEN_DAY - 1) {
+    body += " Последний день, чтобы написать письмо Деду Морозу!";
+  } else if (day.d === D.VOTE_RESULTS_DAY - 1) {
+    body += " Сегодня последний день, чтобы проголосовать или изменить голос!";
+  }
+  return sendPush(() => true, { title: `${day.emoji} ${day.title}`, body, tag: `day-${day.d}`, url: SITE });
+}
+
+/* ===== Администрирование ===== */
+function requireAdmin(u) { if (!isAdmin(u)) fail(403, "Доступно только администратору"); }
+
+async function adminUsers() {
+  const [users, votes, letters] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter")]);
+  // Только факт участия — за кого голосовали и что написали, администратор не видит
+  const voted = new Set(votes.filter((v) => v.dm || v.sn).map((v) => v.sk));
+  const wrote = new Set(letters.map((l) => l.sk));
+  return {
+    users: users.map((u) => ({
+      id: u.sk, name: displayName(u), at: u.at || null, admin: isAdmin(u) || undefined,
+      mustChange: !!u.mustChange || undefined,
+      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk),
+    })).sort((a, b) => a.name.localeCompare(b.name, "ru")),
+  };
+}
+async function targetUser(id) {
+  const u = await store.get("user", String(id || ""));
+  if (!u) fail(404, "Пользователь не найден");
+  return u;
+}
+// Новый временный PIN (6 цифр, уникальный): старые входы на всех устройствах завершаются,
+// при входе попросим сменить PIN. Вход по биометрии на устройствах человека продолжает работать.
+async function adminResetPin(admin, { id }) {
+  const u = await targetUser(id);
+  let pin;
+  for (let i = 0; ; i++) {
+    if (i >= 20) fail(500, "Не удалось подобрать свободный PIN-код, попробуйте ещё раз");
+    pin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+    if (await setPin(u, pin)) break;
+  }
+  u.mustChange = true;
+  u.sv = (u.sv || 0) + 1;
+  await store.put(u);
+  console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
+  return { pin, name: displayName(u) };
+}
+// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+async function adminDelete(admin, { id }) {
+  const u = await targetUser(id);
+  if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
+  const [subs, creds] = await Promise.all([store.query("sub"), store.query("cred")]);
+  const mine = (list) => list.filter((x) => x.uid === u.sk);
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("song", u.sk), store.del("photovote", u.sk),
+    ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
+    ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
+  await store.del("user", u.sk);
+  console.log(`admin ${admin.sk}: deleted ${u.sk}`);
+  return { ok: true };
+}
+
+/* ===== Маршрутизация ===== */
+async function route(req, ip) {
+  const a = req.action;
+  if (a === "config") return { vapidPublicKey: (await getVapid()).publicKey, resultsAt: RESULTS_AT, now: now().getTime() };
+  if (a === "register") return register(req, ip);
+  if (a === "login") return login(req, ip);
+  if (a === "passkey.loginOptions") return passkeyLoginOptions();
+  if (a === "passkey.login") return passkeyLogin(req, ip);
+  const u = await auth(req.token);
+  switch (a) {
+    case "me": return { user: publicUser(u) };
+    case "logout": await store.del("session", String(req.token)); return { ok: true };
+    case "setJoined": {
+      const days = new Set(D.DAYS.map((d) => d.d));
+      u.joined = [...new Set((req.joined || []).map(Number))].filter((n) => days.has(n));
+      await store.put(u);
+      return { user: publicUser(u) };
+    }
+    case "pin.change": return changePin(u, req, ip);
+    case "admin.users": requireAdmin(u); return adminUsers();
+    case "admin.resetPin": requireAdmin(u); return adminResetPin(u, req);
+    case "admin.delete": requireAdmin(u); return adminDelete(u, req);
+    case "vote.get": return voteGet(u);
+    case "vote.set": return voteSet(u, req);
+    case "letter.get": return letterGet(u);
+    case "letter.set": return letterSet(u, req);
+    case "letter.delete": return letterDelete(u);
+    case "song.list": return songList(u);
+    case "song.lookup": return songLookup(req);
+    case "song.set": return songSet(u, req);
+    case "song.delete": return songDelete(u);
+    case "photo.list": return photoList(u);
+    case "photo.upload": return photoUpload(u, req);
+    case "photo.add": return photoAdd(u, req);
+    case "photo.vote": return photoVote(u, req);
+    case "photo.delete": return photoDelete(u, req);
+    case "chat.list": return chatList(u, req);
+    case "chat.send": return chatSend(u, req);
+    case "push.subscribe": return pushSubscribe(u, req);
+    case "push.unsubscribe": return pushUnsubscribe(u, req);
+    case "passkey.options": return passkeyOptions(u);
+    case "passkey.add": return passkeyAdd(u, req);
+    case "passkey.remove": return passkeyRemove(u, req);
+    default: fail(400, "Неизвестное действие");
+  }
+}
+
+const HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+};
+
+module.exports.handler = async (event) => {
+  const type = event?.messages?.[0]?.event_metadata?.event_type || "";
+  if (type.includes("TimerMessage")) {
+    const r = await dailyPush();
+    console.log("daily push", JSON.stringify(r));
+    return { statusCode: 200, body: JSON.stringify(r) };
+  }
+  if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: HEADERS, body: "" };
+  if (event.httpMethod !== "POST") return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, service: "aiict-api" }) };
+  try {
+    let body = event.body || "{}";
+    if (event.isBase64Encoded) body = Buffer.from(body, "base64").toString("utf8");
+    const ip = event.requestContext?.identity?.sourceIp || event.headers?.["X-Real-Ip"] || "unknown";
+    const res = await route(JSON.parse(body), String(ip));
+    return { statusCode: 200, headers: HEADERS, body: JSON.stringify(res) };
+  } catch (e) {
+    if (!(e instanceof HttpError)) console.error(e);
+    return { statusCode: e.status || 500, headers: HEADERS, body: JSON.stringify({ error: e instanceof HttpError ? e.message : "Ошибка сервера, попробуйте ещё раз" }) };
+  }
+};
+module.exports._internal = { dailyPush, tally, presign };

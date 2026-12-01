@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#0b1026">
   <meta name="color-scheme" content="dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ИИЦТ Декабрь">
   <link rel="manifest" href="manifest.webmanifest">
@@ -26,45 +27,199 @@
         <h1>Адвент-календарь</h1>
       </div>
     </div>
-    <button class="install" id="installBtn" hidden>Установить</button>
+    <nav class="topnav" aria-label="Разделы">
+      <a href="#calendar" data-view="calendar">🗓️ Календарь</a>
+      <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
+      <a href="#photos" data-view="photos" data-api>📸 Фото</a>
+      <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
+      <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
+      <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
+      <a href="#admin" data-view="admin" data-admin hidden>🛠️ Пользователи</a>
+    </nav>
+    <div class="top-right">
+      <button class="install" id="installBtn" hidden>Установить</button>
+      <a href="#profile" class="userchip" id="userChip" data-view="profile" hidden></a>
+    </div>
   </header>
 
-  <div class="layout">
-    <aside class="side">
-      <section class="panel greet">
-        <img src="img/ded-moroz.svg" alt="Дед Мороз" width="75" height="112">
-        <div><b>Дед Мороз и Снегурочка</b><p>поздравляют Центр ИИЦТ с наступающим 2027 годом!</p></div>
-        <img src="img/snegurochka.svg" alt="Снегурочка" width="60" height="112">
-      </section>
-      <section class="panel today" id="today" aria-live="polite"></section>
+  <!-- Календарь -->
+  <div class="view" id="view-calendar">
+    <div class="layout">
+      <aside class="side">
+        <section class="panel greet">
+          <img src="img/ded-moroz.svg" alt="Дед Мороз" width="75" height="112">
+          <div><b>Дед Мороз и Снегурочка</b><p>поздравляют Центр ИИЦТ с наступающим 2027 годом!</p></div>
+          <img src="img/snegurochka.svg" alt="Снегурочка" width="60" height="112">
+        </section>
+        <section class="panel today" id="today" aria-live="polite"></section>
 
-      <section class="panel countdown-panel" id="countdownPanel">
-        <h2>До Нового года</h2>
-        <div class="countdown">
-          <div><b id="cd-d">0</b><small>дней</small></div>
-          <div><b id="cd-h">00</b><small>часов</small></div>
-          <div><b id="cd-m">00</b><small>минут</small></div>
-          <div><b id="cd-s">00</b><small>секунд</small></div>
-        </div>
-      </section>
+        <section class="panel countdown-panel">
+          <h2>До Нового года</h2>
+          <div class="countdown">
+            <div><b id="cd-d">0</b><small>дней</small></div>
+            <div><b id="cd-h">00</b><small>часов</small></div>
+            <div><b id="cd-m">00</b><small>минут</small></div>
+            <div><b id="cd-s">00</b><small>секунд</small></div>
+          </div>
+        </section>
 
-      <section class="panel progress-panel">
-        <h2>Мой декабрь</h2>
-        <p class="muted" id="progressText"></p>
-        <div class="bar"><span id="progressBar"></span></div>
-        <button class="ghost" id="icsAll">📅 Добавить всё в календарь</button>
-      </section>
-    </aside>
+        <section class="panel progress-panel">
+          <h2>Мой декабрь</h2>
+          <p class="muted" id="progressText"></p>
+          <div class="bar"><span id="progressBar"></span></div>
+          <button class="ghost" id="icsAll">📅 Добавить всё в календарь</button>
+        </section>
+      </aside>
 
-    <main class="calendar" id="calendar" aria-label="Календарь декабря"></main>
+      <main class="calendar" id="calendar" aria-label="Календарь декабря"></main>
+    </div>
+    <footer>Центр «Искусственный интеллект и цифровые технологии» · Декабрь 2026</footer>
   </div>
 
-  <footer>Центр «Искусственный интеллект и цифровые технологии» · Декабрь 2026</footer>
+  <!-- Новогодний плейлист -->
+  <div class="view" id="view-playlist" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">🎶 Новогодний плейлист</h2>
+        <p>Каждый добавляет одну любимую новогоднюю песню из <b>Яндекс Музыки</b>, и плейлист весь декабрь играет в кабинете.</p>
+        <p class="muted small">Как взять ссылку: откройте песню в Яндекс Музыке → «Поделиться» → «Скопировать ссылку».</p>
+      </section>
+      <div id="playlistBody"></div>
+    </div>
+  </div>
+
+  <!-- Фотоальбом -->
+  <div class="view" id="view-photos" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">📸 День фотографий</h2>
+        <p>Делаем индивидуальные и групповые фото, обрабатываем их <b>ИИ</b> и загружаем готовые снимки в общий альбом.</p>
+        <p class="muted small">Голосуйте ♡ за самое понравившееся фото: один голос на человека, его можно перенести. За своё фото голосовать нельзя.</p>
+      </section>
+      <div id="photosBody"></div>
+    </div>
+  </div>
+
+  <!-- Тайное голосование -->
+  <div class="view" id="view-vote" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><img src="img/ded-moroz.svg" alt="" height="110"><img src="img/snegurochka.svg" alt="" height="110"></div>
+        <h2 class="view-title">Тайное голосование</h2>
+        <p>Выберите, кто из коллег станет <b>Дедом Морозом</b> и <b>Снегурочкой</b> на празднике.
+          Никто не увидит, за кого вы проголосовали: в итогах только число голосов у каждого кандидата.</p>
+        <p class="muted" id="voteDeadline"></p>
+      </section>
+      <div id="voteBody"></div>
+    </div>
+  </div>
+
+  <!-- Ящик Деда Мороза -->
+  <div class="view" id="view-mail" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><img src="img/ded-moroz.svg" alt="" height="110"><span class="mailbox" aria-hidden="true">📮</span></div>
+        <h2 class="view-title">Ящик Деда Мороза</h2>
+        <p>Напишите письмо Деду Морозу: желание для себя и для всего Центра на 2027 год.
+          Письма никто не увидит до <b>большого новогоднего финала 29 декабря</b>: там Дед Мороз и Снегурочка зачитают их вслух.</p>
+        <p class="muted" id="mailInfo"></p>
+      </section>
+      <div id="mailBody"></div>
+    </div>
+  </div>
+
+  <!-- Общий чат -->
+  <div class="view view-chat" id="view-chat" hidden>
+    <section class="panel chat">
+      <div class="chat-head"><b>Общий чат Центра</b><span class="muted" id="chatHint">Сообщения видят все участники</span></div>
+      <div class="chat-list" id="chatList" aria-live="polite"></div>
+      <form class="chat-form" id="chatForm">
+        <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Сообщение…" aria-label="Сообщение"></textarea>
+        <button class="send" aria-label="Отправить">➤</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Профиль -->
+  <div class="view" id="view-profile" hidden>
+    <div class="narrow">
+      <section class="panel profile">
+        <div class="avatar" id="profAvatar"></div>
+        <div>
+          <h2 class="view-title" id="profName"></h2>
+          <p class="muted">На другом телефоне или компьютере достаточно ввести свой PIN-код.</p>
+        </div>
+      </section>
+      <section class="panel" id="pinPanel">
+        <h2>PIN-код</h2>
+        <p class="muted small" id="pinHint">Смените PIN-код, если кто-то мог его узнать.</p>
+        <form id="pinForm" novalidate>
+          <label id="pinOldLabel">Текущий PIN-код
+            <input name="old" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+          </label>
+          <label>Новый PIN-код <span class="muted">(6 цифр)</span>
+            <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+          </label>
+          <label>Повторите новый PIN-код
+            <input name="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+          </label>
+          <p class="error" id="pinMsg" role="status"></p>
+          <button class="btn" id="pinSave">Сменить PIN-код</button>
+        </form>
+      </section>
+      <a class="btn secondary wide admin-link" href="#admin" data-admin hidden>🛠️ Управление пользователями</a>
+      <section class="panel">
+        <h2>Push-уведомления</h2>
+        <p id="pushStatus" class="muted"></p>
+        <label class="check"><input type="checkbox" id="pushChat"> Также о новых сообщениях в чате</label>
+        <div class="row">
+          <button class="btn" id="pushOn">🔔 Включить уведомления</button>
+          <button class="btn secondary" id="pushOff" hidden>Отключить</button>
+        </div>
+        <p class="muted small">Каждый рабочий день в 9:00 по Москве приходит напоминание о событии дня.
+          На iPhone уведомления работают, только если приложение установлено на экран «Домой» (iOS 16.4 и новее).</p>
+      </section>
+      <section class="panel" id="bioPanel" hidden>
+        <h2>Вход по биометрии</h2>
+        <p id="bioStatus" class="muted"></p>
+        <div class="row">
+          <button class="btn" id="bioOn">🔐 Включить</button>
+          <button class="btn secondary" id="bioOff" hidden>Отключить на этом устройстве</button>
+        </div>
+        <p class="muted small">Face ID, Touch ID, отпечаток пальца или Windows Hello — вместо PIN-кода.
+          Отпечаток или лицо не покидают устройство: сайт получает только подтверждение.</p>
+      </section>
+      <button class="ghost danger" id="logoutBtn">Выйти</button>
+    </div>
+  </div>
+
+  <!-- Администрирование -->
+  <div class="view" id="view-admin" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">Пользователи</h2>
+        <p>Если коллега забыл PIN-код, нажмите <b>«Сбросить PIN»</b> и передайте ему новый временный PIN лично.
+          После входа приложение попросит придумать свой. Все прежние входы этого человека на других устройствах завершатся.</p>
+        <p class="muted small">Видно только, голосовал ли человек и писал ли письмо, — но не за кого и не что.</p>
+      </section>
+      <div class="row admin-tools">
+        <input type="search" id="adminSearch" placeholder="Поиск по фамилии или имени" aria-label="Поиск">
+        <button class="btn secondary" id="adminReload" aria-label="Обновить">↻</button>
+      </div>
+      <p class="muted small" id="adminCount"></p>
+      <div id="adminResult"></div>
+      <div id="adminBody"></div>
+    </div>
+  </div>
 
   <nav class="tabbar" aria-label="Разделы">
-    <a href="#today" data-tab="today"><span>⭐</span>Сегодня</a>
-    <a href="#calendar" data-tab="calendar"><span>🗓️</span>Декабрь</a>
-    <a href="#day-29" data-tab="final"><span>🥂</span>Финал</a>
+    <a href="#calendar" data-view="calendar"><span>🗓️</span>Календарь</a>
+    <a href="#playlist" data-view="playlist" data-api><span>🎶</span>Плейлист</a>
+    <a href="#photos" data-view="photos" data-api><span>📸</span>Фото</a>
+    <a href="#vote" data-view="vote" data-api><span>🗳️</span>Выборы</a>
+    <a href="#mail" data-view="mail" data-api><span>✉️</span>Ящик</a>
+    <a href="#chat" data-view="chat" data-api><span>💬<i class="badge" hidden></i></span>Чат</a>
+    <a href="#profile" data-view="profile" data-api><span>👤</span>Профиль</a>
   </nav>
 
   <dialog id="sheet" class="sheet">
@@ -73,10 +228,43 @@
   </dialog>
 
   <div class="ios-hint" id="iosHint" hidden>
-    Чтобы установить приложение: нажмите <b>Поделиться</b> → <b>На экран «Домой»</b>
+    Установите приложение, чтобы получать уведомления: нажмите <b>Поделиться</b> → <b>На экран «Домой»</b>
     <button aria-label="Скрыть" id="iosHintClose">✕</button>
   </div>
 
+  <!-- Вход -->
+  <div class="auth" id="auth" hidden>
+    <div class="auth-card">
+      <div class="intro-art"><img src="img/ded-moroz.svg" alt="" height="96"><img src="img/snegurochka.svg" alt="" height="96"></div>
+      <h2 class="view-title">Адвент-календарь Центра ИИЦТ</h2>
+      <div class="seg" role="tablist">
+        <button type="button" role="tab" data-mode="login" aria-selected="true">Вход</button>
+        <button type="button" role="tab" data-mode="register" aria-selected="false">Регистрация</button>
+      </div>
+      <form id="authForm" novalidate>
+        <p class="muted small" id="authHint"></p>
+        <button type="button" class="btn wide bio-btn login-only" id="bioLogin" hidden>🔐 Войти по биометрии</button>
+        <p class="or login-only" id="bioOr" hidden>или PIN-код</p>
+        <label class="reg-only">Фамилия
+          <input name="last" autocomplete="family-name" maxlength="40" placeholder="Например, Иванова">
+        </label>
+        <label class="reg-only">Имя
+          <input name="first" autocomplete="given-name" maxlength="40" placeholder="Например, Мария">
+        </label>
+        <label><span>PIN-код <span class="muted" id="pinNote"></span></span>
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" required>
+        </label>
+        <label class="reg-only">Повторите PIN-код
+          <input name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
+        </label>
+        <p class="error" id="authError" role="alert"></p>
+        <button class="btn wide" id="authSubmit">Войти</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="data.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

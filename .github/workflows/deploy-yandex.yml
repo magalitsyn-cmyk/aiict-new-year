@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: deploy-yandex
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # Имя бакета можно переопределить переменной репозитория YC_BUCKET
@@ -16,6 +16,9 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: ru-central1
+  # Для сервера (вход, чат, голосование, ящик, push): авторизованный ключ и ID каталога
+  YC_SA_JSON: ${{ secrets.YC_SA_JSON_CREDENTIALS }}
+  YC_FOLDER_ID: ${{ vars.YC_FOLDER_ID || secrets.YC_FOLDER_ID }}
 
 jobs:
   deploy:
@@ -37,6 +40,16 @@ jobs:
           echo "::add-mask::$key"
           echo "AWS_ACCESS_KEY_ID=$id" >> "$GITHUB_ENV"
           echo "AWS_SECRET_ACCESS_KEY=$key" >> "$GITHUB_ENV"
+          if [ -z "$YC_SA_JSON" ] || [ -z "$YC_FOLDER_ID" ]; then
+            echo "::warning::Сервер не настроен (нет YC_SA_JSON_CREDENTIALS или YC_FOLDER_ID): публикуется только календарь без входа, чата, голосования и ящика"
+          fi
+
+      - name: Проверка API локально
+        run: cd backend && npm ci --no-audit --no-fund && node test.js
+
+      - name: Сервер (YDB + Cloud Functions)
+        if: env.YC_SA_JSON != '' && env.YC_FOLDER_ID != ''
+        run: bash deploy/backend.sh
 
       - name: Проверка доступа к бакету
         run: aws s3 ls "s3://$BUCKET" --endpoint-url "$ENDPOINT"
@@ -44,11 +57,15 @@ jobs:
       - name: Загрузка сайта
         run: |
           mkdir -p dist
-          cp -r index.html style.css script.js sw.js manifest.webmanifest icons img dist/
-          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete \
-            --exclude "photos/*" --exclude "votes/*" --cache-control "public, max-age=300"
-          # Страница и service worker — без кэша, чтобы обновления приходили сразу
-          for f in index.html sw.js; do
+          cp -r index.html style.css script.js data.js config.js sw.js manifest.webmanifest icons img dist/
+          if [ -n "${API_URL:-}" ]; then
+            echo "window.AIICT_API = \"$API_URL\";" > dist/config.js
+          fi
+          # photos/ — фотоальбом участников, при деплое не трогаем
+          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete --exclude "photos/*" \
+            --cache-control "public, max-age=300"
+          # Страница, настройки и service worker — без кэша, чтобы обновления приходили сразу
+          for f in index.html sw.js config.js; do
             aws s3 cp "dist/$f" "s3://$BUCKET/$f" --endpoint-url "$ENDPOINT" --cache-control "no-cache"
           done
           aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" --endpoint-url "$ENDPOINT" \
@@ -56,9 +73,12 @@ jobs:
 
       - name: CORS для загрузки фото
         run: |
-          aws s3api put-bucket-cors --bucket "$BUCKET" --endpoint-url "$ENDPOINT" \
-            --cors-configuration file://yandex/cors.json \
-            || echo "::warning::Не удалось настроить CORS — загрузка фото в альбом может не работать"
+          cat > cors.json <<EOF
+          {"CORSRules": [{"AllowedOrigins": ["https://$BUCKET.website.yandexcloud.net", "http://localhost:8787"],
+            "AllowedMethods": ["GET", "PUT", "HEAD"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3600}]}
+          EOF
+          aws s3api put-bucket-cors --bucket "$BUCKET" --endpoint-url "$ENDPOINT" --cors-configuration file://cors.json \
+            || echo "::warning::Не удалось настроить CORS — загрузка фото может не работать"
 
       - name: Проверка сайта
         run: |
@@ -74,4 +94,19 @@ jobs:
             echo "Попытка $i: HTTP $code"; sleep 10
           done
           echo "::error::Сайт не отвечает. Проверьте, что в бакете включены публичный доступ на чтение и хостинг (index.html)"
+          exit 1
+
+      - name: Проверка API
+        if: env.API_URL != ''
+        run: |
+          for i in 1 2 3 4 5 6; do
+            r=$(curl -s -X POST -H 'Content-Type: text/plain' --data '{"action":"config"}' "$API_URL" || true)
+            if echo "$r" | grep -q vapidPublicKey; then
+              echo "OK: API отвечает"
+              echo "### API: $API_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Попытка $i: $r"; sleep 10
+          done
+          echo "::error::API не отвечает"
           exit 1

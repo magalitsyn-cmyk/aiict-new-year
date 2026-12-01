@@ -1,0 +1,236 @@
+"use strict";
+// Проверка API на хранилище в памяти: node backend/test.js
+const assert = require("assert");
+const crypto = require("crypto");
+process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
+const { handler } = require("./index.js");
+const store = require("./store.js");
+const call = async (action, data = {}, ip = "1.1.1.1") => {
+  const r = await handler({ httpMethod: "POST", body: JSON.stringify({ action, ...data }), requestContext: { identity: { sourceIp: ip } } });
+  return { status: r.statusCode, ...JSON.parse(r.body) };
+};
+(async () => {
+  let r = await call("register", { last: " иванов ", first: "иван", pin: "123456" });
+  assert.equal(r.status, 200); assert.equal(r.user.name, "Иванов Иван");
+  const ivan = r.token;
+  r = await call("register", { last: "Иванов", first: "Иван", pin: "999999" });
+  assert.equal(r.status, 409, "дубликат");
+  r = await call("register", { last: "Новиков", first: "Пётр", pin: "1234" });
+  assert.equal(r.status, 400, "новый PIN — 6 цифр");
+  r = await call("register", { last: "Новиков", first: "Пётр", pin: "123456" });
+  assert.equal(r.status, 422, "PIN занят");
+  r = await call("login", { pin: "000000" });
+  assert.equal(r.status, 403, "неверный PIN");
+  r = await call("login", { pin: "123456" });
+  assert.equal(r.status, 200, "вход со второго устройства только по PIN"); assert.notEqual(r.token, ivan);
+  assert.equal(r.user.name, "Иванов Иван");
+  const maria = (await call("register", { last: "Петрова", first: "Мария", pin: "432100" })).token;
+  let oleg = (await call("register", { last: "Сидоров-Белый", first: "Олег", pin: "111111" })).token;
+  r = await call("register", { last: "<script>", first: "x", pin: "123123" }); assert.equal(r.status, 400);
+
+  // Старый аккаунт (до входа по одному PIN): находится по PIN-коду и попадает в индекс
+  const salt = "00ff";
+  await store.put({ pk: "user", sk: "старов|сергей", last: "Старов", first: "Сергей", salt,
+    hash: crypto.scryptSync("4321", salt, 32).toString("hex"), joined: [] });
+  r = await call("register", { last: "Новиков", first: "Пётр", pin: "432100" }); assert.equal(r.status, 422);
+  r = await call("login", { pin: "4321" }); assert.equal(r.status, 200); assert.equal(r.user.name, "Старов Сергей");
+  assert.ok((await store.get("user", "старов|сергей")).pinKey, "PIN старого аккаунта проиндексирован");
+  r = await call("login", { pin: "4321" }); assert.equal(r.user.name, "Старов Сергей");
+
+  // Перебор PIN-кодов с одного адреса ограничен
+  for (let i = 0; i < 6; i++) await call("login", { pin: String(200000 + i) }, "6.6.6.6");
+  r = await call("login", { pin: "123456" }, "6.6.6.6"); assert.equal(r.status, 200, "10 ошибок ещё не набрано");
+  for (let i = 0; i < 4; i++) await call("login", { pin: String(300000 + i) }, "6.6.6.6");
+  r = await call("login", { pin: "123456" }, "6.6.6.6"); assert.equal(r.status, 429, "блокировка после 10 ошибок");
+
+  // Биометрия (WebAuthn): имитируем устройство с ключом ES256
+  const ORIGIN = "http://localhost:8787";
+  const dev = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const authData = (count) => {
+    const b = Buffer.alloc(37);
+    crypto.createHash("sha256").update("localhost").digest().copy(b, 0);
+    b[32] = 0x05; b.writeUInt32BE(count, 33);
+    return b;
+  };
+  const cdj = (type, challenge, origin = ORIGIN) => Buffer.from(JSON.stringify({ type, challenge, origin }));
+  r = await call("passkey.options", { token: maria }); assert.ok(r.challenge);
+  const credId = crypto.randomBytes(16).toString("base64url");
+  r = await call("passkey.add", { token: maria, id: credId, alg: -7,
+    publicKey: dev.publicKey.export({ format: "der", type: "spki" }).toString("base64url"),
+    clientDataJSON: cdj("webauthn.create", r.challenge).toString("base64url"), authenticatorData: authData(0).toString("base64url") });
+  assert.equal(r.status, 200, "ключ добавлен");
+  const assertion = async (count, origin) => {
+    const { challenge } = await call("passkey.loginOptions");
+    const cd = cdj("webauthn.get", challenge, origin), ad = authData(count);
+    const sig = crypto.sign("sha256", Buffer.concat([ad, crypto.createHash("sha256").update(cd).digest()]), dev.privateKey);
+    return call("passkey.login", { id: credId, clientDataJSON: cd.toString("base64url"),
+      authenticatorData: ad.toString("base64url"), signature: sig.toString("base64url") });
+  };
+  r = await assertion(1); assert.equal(r.status, 200); assert.equal(r.user.name, "Петрова Мария");
+  r = await assertion(1); assert.equal(r.status, 403, "повтор счётчика отклонён");
+  r = await assertion(2, "https://evil.example"); assert.equal(r.status, 400, "чужой сайт отклонён");
+  r = await call("passkey.remove", { token: maria, id: credId }); assert.equal(r.ok, true);
+  r = await assertion(3); assert.equal(r.status, 404, "удалённый ключ не работает");
+
+  // Голосование: тайное, можно менять
+  r = await call("vote.get", { token: ivan });
+  assert.equal(r.open, true); assert.equal(r.candidates.length, 3); assert.equal(r.results, undefined);
+  const id = (name) => r.candidates.find((c) => c.name === name)?.id;
+  const olegId = "сидоров-белый|олег", mariaId = "петрова|мария", ivanId = "иванов|иван";
+  r = await call("vote.set", { token: ivan, dm: ivanId }); assert.equal(r.status, 400, "за себя нельзя");
+  r = await call("vote.set", { token: ivan, dm: olegId, sn: mariaId }); assert.equal(r.my.dm, olegId);
+  r = await call("vote.set", { token: ivan, dm: olegId, sn: null }); assert.equal(r.my.sn, null, "голос изменён");
+  r = await call("vote.set", { token: maria, dm: ivanId, sn: null });
+  r = await call("vote.set", { token: oleg, dm: ivanId, sn: mariaId });
+  assert.equal(r.voters, 3); assert.equal(r.results, undefined, "итоги скрыты до оглашения");
+  assert.ok(!JSON.stringify(r).includes('"dm":"' + ivanId + '","sn"') || r.my.dm === ivanId);
+
+  // Ящик Деда Мороза
+  r = await call("letter.set", { token: ivan, text: "Хочу больше снега", signed: false });
+  assert.equal(r.count, 1); assert.equal(r.letters, undefined, "письма скрыты до финала");
+  r = await call("letter.set", { token: ivan, text: "Хочу больше снега и GPU", signed: true }); assert.equal(r.count, 1);
+  await call("letter.set", { token: maria, text: "Мира и добра всем" });
+  r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
+
+  // Плейлист: API Яндекс Музыки подменяем
+  const realFetch = global.fetch;
+  global.fetch = async (u) => {
+    const id = String(u).match(/\/tracks\/(\d+)$/)?.[1];
+    const al = String(u).match(/\/albums\/(\d+)\/with-tracks$/)?.[1];
+    const tr = (id, title) => ({ id, title, artists: [{ name: "Дед Мороз" }], albums: [{ id: Number(al) }] });
+    if (al === "13049093") return { ok: true, json: async () => ({ result: { title: "Новый год", volumes: [[tr(9001, "Новый год")]] } }) };
+    if (al === "500") return { ok: true, json: async () => ({ result: { title: "Сборник", volumes: [[tr(1, "Ёлочка"), tr(2, "Снежинка")], [tr(3, "Новый год")]] } }) };
+    if (id === "777") return { ok: true, json: async () => ({ result: [{ id: 777, title: "Last Christmas", version: "Remastered", artists: [{ name: "Wham!" }], albums: [{ id: 4242 }] }] }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  r = await call("song.lookup", { token: oleg, url: "https://music.yandex.ru/track/777?utm_source=x" });
+  assert.equal(r.title, "Wham! — Last Christmas (Remastered)"); assert.equal(r.album, "4242");
+  r = await call("song.lookup", { token: oleg, url: "https://music.yandex.ru/track/1" }); assert.equal(r.status, 404);
+  r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/track/777" });
+  assert.equal(r.my.title, "Wham! — Last Christmas (Remastered)", "название подтянулось"); assert.equal(r.my.album, "4242", "альбом подтянулся");
+  r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/track/1" }); assert.equal(r.status, 400, "без названия и без ответа API");
+  // Ссылка на альбом-сингл и на сборник
+  r = await call("song.lookup", { token: oleg, url: "https://music.yandex.ru/album/13049093?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.track, "9001"); assert.equal(r.title, "Дед Мороз — Новый год");
+  r = await call("song.set", { token: oleg, title: "Мой Новый год", url: "https://music.yandex.ru/album/13049093?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.my.url, "https://music.yandex.ru/album/13049093/track/9001"); assert.equal(r.my.title, "Мой Новый год", "своё название сохраняется");
+  r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/album/500" }); assert.equal(r.status, 400, "сборник без названия");
+  assert.ok(r.error.includes("Сборник"));
+  r = await call("song.set", { token: oleg, title: "снежинка", url: "https://music.yandex.ru/album/500" }); assert.equal(r.my.track, "2", "песня по названию");
+  r = await call("song.set", { token: oleg, title: "Метель", url: "https://music.yandex.ru/album/404" }); assert.equal(r.status, 400, "альбом не найден");
+  await call("song.delete", { token: oleg });
+  global.fetch = realFetch;
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://youtube.com/watch?v=1" }); assert.equal(r.status, 400, "только Яндекс Музыка");
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://music.yandex.ru/artist/123" }); assert.equal(r.status, 400, "не трек");
+  r = await call("song.set", { token: ivan, title: "", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.status, 400, "без названия");
+  r = await call("song.set", { token: ivan, title: "Frank Sinatra — Jingle Bells", url: "https://music.yandex.ru/album/4058886/track/33311009?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.songs.length, 1); assert.equal(r.my.album, "4058886"); assert.equal(r.my.url, "https://music.yandex.ru/album/4058886/track/33311009");
+  r = await call("song.set", { token: maria, title: "Дискотека Авария — Новогодняя", url: "https://music.yandex.com/track/555/" });
+  assert.equal(r.songs.length, 2); assert.equal(r.my.album, null); assert.equal(r.songs[0].mine, false);
+  r = await call("song.set", { token: ivan, title: "Mariah Carey — All I Want for Christmas Is You", url: "https://music.yandex.ru/album/1/track/2" });
+  assert.equal(r.songs.length, 2, "одна песня на человека"); assert.equal(r.songs[0].name, "Иванов Иван", "порядок добавления сохраняется");
+  r = await call("song.list", { token: oleg }); assert.equal(r.songs.length, 2); assert.equal(r.my, null);
+  r = await call("song.delete", { token: maria }); assert.equal(r.songs.length, 1);
+
+  // Чат
+  await call("chat.send", { token: ivan, text: "Привет всем!" });
+  await new Promise((r) => setTimeout(r, 5)); // разные миллисекунды — порядок сообщений однозначен
+  await call("chat.send", { token: maria, text: "Привет, Иван!" });
+  r = await call("chat.list", { token: oleg }); assert.equal(r.messages.length, 2); assert.equal(r.messages[1].name, "Петрова Мария");
+  r = await call("chat.list", { token: oleg, after: r.messages[0].id }); assert.equal(r.messages.length, 1);
+  r = await call("chat.list", { token: "bad" }); assert.equal(r.status, 401);
+
+  // Администратор: управление пользователями и сброс PIN (свой IP, чтобы не упереться в ограничение попыток)
+  const ac = (action, data) => call(action, data, "2.2.2.2");
+  r = await ac("admin.users", { token: ivan }); assert.equal(r.status, 403, "не админ");
+  r = await ac("register", { last: "Галицын", first: "Максим", pin: "202612" });
+  assert.equal(r.user.admin, true); const admin = r.token;
+  r = await ac("admin.users", { token: admin });
+  assert.equal(r.users.length, 5); const iv = r.users.find((x) => x.id === ivanId);
+  assert.equal(iv.voted, true); assert.equal(iv.letter, true);
+  assert.ok(!JSON.stringify(r).match(/hash|salt|pinKey|GPU|"dm"/), "админ не видит PIN, голоса и письма");
+  r = await ac("admin.resetPin", { token: admin, id: olegId });
+  assert.match(r.pin, /^\d{6}$/); const tmp = r.pin;
+  r = await ac("me", { token: oleg }); assert.equal(r.status, 401, "старые сессии завершены");
+  r = await ac("login", { pin: "111111" }); assert.equal(r.status, 403, "старый PIN не подходит");
+  r = await ac("login", { pin: tmp });
+  assert.equal(r.status, 200); assert.equal(r.user.name, "Сидоров-Белый Олег"); assert.equal(r.user.mustChange, true); oleg = r.token;
+  r = await ac("pin.change", { token: oleg, pin: "5555" }); assert.equal(r.status, 400, "новый PIN — 6 цифр");
+  r = await ac("pin.change", { token: oleg, pin: "123456" }); assert.equal(r.status, 422, "PIN Ивана занят");
+  r = await ac("pin.change", { token: oleg, pin: "555555" }); assert.equal(r.user.mustChange, undefined);
+  r = await ac("login", { pin: tmp }); assert.equal(r.status, 403, "временный PIN больше не действует");
+  r = await ac("pin.change", { token: oleg, old: "000000", pin: "666666" }); assert.equal(r.status, 403, "нужен текущий PIN");
+  r = await ac("pin.change", { token: oleg, old: "555555", pin: "666666" }); assert.equal(r.status, 200);
+  r = await ac("login", { pin: "555555" }); assert.equal(r.status, 403, "прежний PIN освобождён из индекса");
+  r = await ac("login", { pin: "666666" }); assert.equal(r.user.name, "Сидоров-Белый Олег");
+  r = await ac("me", { token: oleg }); assert.equal(r.status, 200, "своя сессия жива после смены PIN");
+  // Сброс PIN старого аккаунта (ещё без индекса)
+  await store.put({ pk: "user", sk: "древний|аккаунт", last: "Древний", first: "Аккаунт", salt,
+    hash: crypto.scryptSync("7777", salt, 32).toString("hex"), joined: [] });
+  r = await ac("admin.resetPin", { token: admin, id: "древний|аккаунт" });
+  r = await ac("login", { pin: r.pin }); assert.equal(r.user.name, "Древний Аккаунт");
+  r = await ac("login", { pin: "7777" }); assert.equal(r.status, 403);
+  r = await ac("admin.delete", { token: admin, id: "галицын|максим" }); assert.equal(r.status, 400, "себя нельзя");
+  const tmpUser = (await ac("register", { last: "Временный", first: "Тест", pin: "909090" })).token;
+  await ac("letter.set", { token: tmpUser, text: "удалить меня" });
+  const songs0 = (await call("song.list", { token: ivan })).songs.length;
+  r = await ac("song.set", { token: tmpUser, title: "Тест — Песня", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.songs.length, songs0 + 1);
+  r = await ac("admin.delete", { token: admin, id: "временный|тест" }); assert.equal(r.ok, true);
+  r = await ac("me", { token: tmpUser }); assert.equal(r.status, 401);
+  r = await ac("letter.get", { token: ivan }); assert.equal(r.count, 2, "письмо удалённого убрано");
+  r = await ac("song.list", { token: ivan }); assert.equal(r.songs.length, songs0, "песня удалённого убрана");
+  r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
+  r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
+
+  // Подпись ссылок SigV4 — пример из документации AWS (presigned URL, GET test.txt)
+  const { presign } = require("./index.js")._internal;
+  const signed = presign({ method: "GET", host: "examplebucket.s3.amazonaws.com", path: "/test.txt", expires: 86400,
+    accessKey: "AKIAIOSFODNN7EXAMPLE", secretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    region: "us-east-1", date: new Date("2013-05-24T00:00:00Z") });
+  assert.ok(signed.endsWith("X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"), "подпись SigV4");
+
+  // Фотоальбом: загрузка, голос (один на человека, не за своё фото), удаление
+  globalThis.__devPhotos = new Map();
+  r = await call("photo.upload", { token: ivan, type: "image/gif" }); assert.equal(r.status, 400, "формат проверяется");
+  r = await call("photo.upload", { token: ivan, type: "image/jpeg" }); assert.equal(r.status, 200);
+  const ph1 = r.id; assert.ok(r.url.includes(ph1));
+  r = await call("photo.add", { token: ivan, id: ph1 }); assert.equal(r.status, 400, "без файла в альбом не попадает");
+  r = await call("photo.list", { token: maria }); assert.equal(r.photos.length, 0, "черновик не виден");
+  globalThis.__devPhotos.set(`photos/${ph1}.jpg`, {});
+  r = await call("photo.add", { token: maria, id: ph1 }); assert.equal(r.status, 404, "чужое фото подтвердить нельзя");
+  r = await call("photo.add", { token: ivan, id: ph1 }); assert.equal(r.photos.length, 1); assert.equal(r.photos[0].name, "Иванов Иван");
+  const ph2 = (await call("photo.upload", { token: maria, type: "image/png" })).id;
+  globalThis.__devPhotos.set(`photos/${ph2}.png`, {});
+  await call("photo.add", { token: maria, id: ph2 });
+  r = await call("photo.vote", { token: ivan, id: ph1 }); assert.equal(r.status, 400, "за своё фото нельзя");
+  r = await call("photo.vote", { token: ivan, id: ph2 }); assert.equal(r.my, ph2);
+  r = await call("photo.vote", { token: oleg, id: ph2 });
+  r = await call("photo.vote", { token: oleg, id: ph1 }); assert.equal(r.my, ph1, "голос можно перенести");
+  assert.deepEqual(r.photos.map((p) => p.votes), [1, 1], "по голосу у каждого фото");
+  assert.equal(r.voters, 2);
+  r = await call("photo.delete", { token: oleg, id: ph2 }); assert.equal(r.status, 403, "чужое фото не удалить");
+  r = await call("photo.delete", { token: maria, id: ph2 }); assert.equal(r.photos.length, 1, "автор удаляет своё");
+  assert.ok(!globalThis.__devPhotos.has(`photos/${ph2}.png`), "файл удалён");
+  r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
+  assert.equal(r.photos[0].votes, 1);
+
+  // Push: подписка сохраняется, ключ VAPID создаётся сам
+  r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
+
+  // День оглашения
+  process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
+  r = await call("vote.get", { token: maria });
+  assert.equal(r.open, false); assert.equal(r.results.dm[0].name, "Иванов Иван"); assert.equal(r.results.dm[0].votes, 2);
+  assert.ok(!JSON.stringify(r.results).match(/voter|uid/), "в итогах нет информации о голосовавших");
+  r = await call("vote.set", { token: maria, dm: olegId }); assert.equal(r.status, 403, "после оглашения менять нельзя");
+
+  // Финал: ящик открыт
+  process.env.NOW_OVERRIDE = "2026-12-29T09:00:00+03:00";
+  r = await call("letter.get", { token: oleg });
+  assert.equal(r.open, true); assert.equal(r.letters.length, 2);
+  assert.ok(r.letters.some((l) => l.from === "Иванов Иван" && l.text.includes("GPU")));
+  assert.ok(r.letters.some((l) => l.from === null && l.text.includes("Мира")), "анонимное письмо без имени");
+  r = await call("letter.set", { token: oleg, text: "Поздно" }); assert.equal(r.status, 403);
+
+  console.log("Все проверки API пройдены");
+})().catch((e) => { console.error(e); process.exit(1); });
