@@ -1,0 +1,57 @@
+name: Deploy to Yandex Object Storage
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-yandex
+  cancel-in-progress: true
+
+env:
+  # Имя бакета можно переопределить переменной репозитория YC_BUCKET
+  BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+  ENDPOINT: https://storage.yandexcloud.net
+  AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: ru-central1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Проверка секретов
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "::error::Не заданы секреты YC_ACCESS_KEY_ID и YC_SECRET_ACCESS_KEY"
+            exit 1
+          fi
+
+      - name: Проверка доступа к бакету
+        run: aws s3 ls "s3://$BUCKET" --endpoint-url "$ENDPOINT"
+
+      - name: Загрузка сайта
+        run: |
+          mkdir -p dist
+          cp index.html style.css script.js dist/
+          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete \
+            --cache-control "public, max-age=300"
+
+      - name: Проверка сайта
+        run: |
+          URL="https://$BUCKET.website.yandexcloud.net/"
+          echo "Сайт: $URL"
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o page.html -w '%{http_code}' "$URL" || true)
+            if [ "$code" = "200" ] && grep -q "Центр ИИЦТ" page.html; then
+              echo "OK: сайт отвечает 200"
+              echo "### Сайт опубликован: $URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Попытка $i: HTTP $code"; sleep 10
+          done
+          echo "::error::Сайт не отвечает. Проверьте, что в бакете включены публичный доступ на чтение и хостинг (index.html)"
+          exit 1
