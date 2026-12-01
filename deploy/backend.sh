@@ -51,7 +51,9 @@ cp backend/index.js backend/store.js backend/santa.js backend/package.json "$PKG
 cp data.js "$PKG/data.js"
 (cd "$PKG" && zip -qr ../fn.zip .)
 
-ENV_VARS="DOCAPI_ENDPOINT=$DOCAPI,DB_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID,DB_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY,SITE_URL=$SITE_URL,BUCKET=$BUCKET"
+# Секрет для ответов Деда Мороза от нейросети (.github/workflows/santa-replies.yml выводит его так же)
+SANTA_SECRET=$(printf %s "aiict-santa:$AWS_SECRET_ACCESS_KEY" | sha256sum | cut -d' ' -f1)
+ENV_VARS="SANTA_SECRET=$SANTA_SECRET,DOCAPI_ENDPOINT=$DOCAPI,DB_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID,DB_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY,SITE_URL=$SITE_URL,BUCKET=$BUCKET"
 deploy_version() {
   yc serverless function version create --function-name "$FN" --runtime "$1" --entrypoint index.handler \
     --memory 128m --execution-timeout 20s --source-path "$RUNNER_TEMP/fn.zip" --environment "$ENV_VARS" >/dev/null

@@ -1,0 +1,38 @@
+name: Ответы Деда Мороза (GitHub Models)
+
+# Нейросеть отвечает на письма из ящика Деда Мороза. GitHub Models бесплатен (с ограничением запросов)
+# и доступен по встроенному GITHUB_TOKEN, отдельные ключи не нужны.
+# Ключ доступа к API выводится из секрета YC_SECRET_ACCESS_KEY (так же, как в deploy/backend.sh).
+# Модель можно сменить переменной репозитория SANTA_MODEL (по умолчанию openai/gpt-4.1-mini).
+
+on:
+  schedule:
+    # Каждые 10 минут с 1 по 29 декабря (UTC). Писать и менять письма можно до 28 декабря включительно.
+    - cron: "*/10 * 1-29 12 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  models: read
+
+concurrency:
+  group: santa-replies
+  cancel-in-progress: false
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ответы на новые письма
+        run: node .github/scripts/santa-ai.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          SANTA_MODEL: ${{ vars.SANTA_MODEL || 'openai/gpt-4.1-mini' }}
+          API_URL: ${{ vars.AIICT_API_URL }}

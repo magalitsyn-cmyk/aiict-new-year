@@ -3,6 +3,7 @@
 const assert = require("assert");
 const crypto = require("crypto");
 process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
+process.env.SANTA_SECRET = "test-santa-secret";
 const { handler } = require("./index.js");
 const store = require("./store.js");
 const call = async (action, data = {}, ip = "1.1.1.1") => {
@@ -96,6 +97,27 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   await call("letter.delete", { token: oleg });
   await call("letter.set", { token: maria, text: "Мира и добра всем" });
   r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
+
+  // Ответы нейросети: GitHub Actions забирает письма и возвращает ответы по секрету
+  r = await call("santa.pending", { secret: "wrong" }); assert.equal(r.status, 403, "без секрета нельзя");
+  r = await call("santa.pending", { secret: "test-santa-secret" });
+  assert.equal(r.letters.length, 2);
+  assert.ok(!JSON.stringify(r).includes("Петрова") && !JSON.stringify(r).includes("|"), "наружу не уходят id и имя анонима");
+  const ivanL = r.letters.find((l) => l.text.includes("GPU")), mariaL = r.letters.find((l) => l.text.includes("Мира"));
+  assert.equal(ivanL.name, "Иван"); assert.equal(mariaL.name, null);
+  r = await call("letter.get", { token: maria });
+  assert.equal(r.my.pending, true, "пока нейросеть думает — «пишет ответ»"); assert.equal(r.my.reply, null);
+  r = await call("santa.save", { secret: "test-santa-secret", replies: [{ id: mariaL.id, hash: "old", reply: "Здравствуй! Это устаревший ответ на старое письмо" }] });
+  assert.equal(r.saved, 0, "ответ на изменённое письмо не сохраняется");
+  const aiText = "Здравствуй, таинственная душа! Мира и добра пришлю целый мешок.\n\nТвой Дед Мороз 🎅";
+  r = await call("santa.save", { secret: "test-santa-secret", replies: [{ id: mariaL.id, hash: mariaL.hash, reply: aiText }] });
+  assert.equal(r.saved, 1);
+  r = await call("letter.get", { token: maria }); assert.equal(r.my.reply, aiText); assert.equal(r.my.by, "ai");
+  r = await call("letter.set", { token: maria, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "пересохранение без правок не теряет ответ");
+  r = await call("letter.set", { token: maria, text: "Мира, добра и снега всем" }); assert.equal(r.my.pending, true, "письмо изменилось — новый ответ");
+  r = await call("santa.pending", { secret: "test-santa-secret" }); assert.equal(r.letters.length, 2);
+  r = await call("letter.set", { token: maria, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "вернули текст — вернулся ответ");
+  r = await call("santa.pending", { secret: "test-santa-secret" }); assert.equal(r.letters.length, 1, "ждёт ответа только письмо Ивана");
 
   // Плейлист: API Яндекс Музыки подменяем
   const realFetch = global.fetch;
@@ -272,6 +294,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   assert.ok(r.letters.some((l) => l.from === "Иванов Иван" && l.text.includes("GPU")));
   assert.ok(r.letters.some((l) => l.from === null && l.text.includes("Мира")), "анонимное письмо без имени");
   assert.ok(r.letters.every((l) => l.reply), "у каждого письма есть ответ Деда Мороза");
+  assert.ok(r.letters.some((l) => l.reply.includes("целый мешок")), "в открытом ящике — ответ нейросети");
   r = await call("letter.set", { token: oleg, text: "Поздно" }); assert.equal(r.status, 403);
 
   console.log("Все проверки API пройдены");

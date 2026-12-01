@@ -790,6 +790,11 @@ function renderMail(msg = "", isErr = false) {
       </div>
       <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
     </form>
+    ${my?.pending ? `<section class="panel letter santa-reply" id="santaReply">
+      <p class="l-num">🎅 Ответ Деда Мороза</p>
+      <p class="l-text">Дед Мороз читает письмо и пишет ответ… ✍️</p>
+      <p class="muted small">Обычно это занимает 10–30 минут. Загляните в ящик чуть позже.</p>
+    </section>` : ""}
     ${my?.reply ? `<section class="panel letter santa-reply" id="santaReply">
       <p class="l-num">🎅 Ответ Деда Мороза</p>
       <p class="l-text">${esc(my.reply)}</p>
@@ -804,7 +809,7 @@ function renderMail(msg = "", isErr = false) {
     $("#letterSave").disabled = true;
     try {
       mailState = await api("letter.set", { text: ta.value, signed: $("#letterSigned").checked });
-      renderMail(`✓ Письмо в ящике. Дед Мороз уже ответил — смотрите ниже 👇`);
+      renderMail(mailState.my?.reply ? "✓ Письмо в ящике. Дед Мороз уже ответил — смотрите ниже 👇" : "✓ Письмо в ящике. Дед Мороз скоро ответит 👇");
       $("#santaReply")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (x) { renderMail(x.message, true); $("#letterText").value = ta.value; }
   });
