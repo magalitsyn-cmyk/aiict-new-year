@@ -422,3 +422,23 @@ body[data-view="chat"] .ios-hint { display: none !important; }
 .gallery .crown { position: absolute; top: 6px; left: 6px; font-size: 1.3rem; filter: drop-shadow(0 1px 2px #000); }
 .ph-del { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 50%;
   background: rgba(11, 16, 38, .75); color: var(--fg); cursor: pointer; }
+
+/* Обновление жестом «потянуть вниз» */
+html, body { overscroll-behavior-y: contain; }
+.ptr {
+  position: fixed; left: 50%; top: calc(8px + env(safe-area-inset-top)); z-index: 1000;
+  width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--bg-2); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, .4);
+  color: var(--accent); font-size: 1.2rem; font-weight: 700;
+  transform: translate(-50%, -50px); opacity: 0; pointer-events: none;
+}
+.ptr.anim { transition: transform .25s ease, opacity .25s ease; }
+.ptr.ready { color: var(--gold); }
+.ptr-icon { display: block; line-height: 1; }
+.ptr.loading .ptr-icon {
+  width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; font-size: 0; animation: ptr-spin .8s linear infinite;
+}
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+.app-version { opacity: .6; font-size: .8rem; text-align: center; }
