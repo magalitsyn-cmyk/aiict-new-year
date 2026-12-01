@@ -1,0 +1,32 @@
+name: Santa post
+
+# Кладёт на сайт ответы Деда Мороза, которые написала сессия Claude
+# (см. tools/santa/INSTRUCTIONS.md). Ответы приходят конвертом, запечатанным
+# открытым ключом сервера: в публичном репозитории их видно только шифротекстом.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sealed:
+        description: "Конверт с ответами (base64)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Сохранить ответы
+        run: node .github/scripts/santa-relay.mjs post
+        env:
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          API_URL: ${{ vars.AIICT_API_URL }}
+          SEALED: ${{ inputs.sealed }}

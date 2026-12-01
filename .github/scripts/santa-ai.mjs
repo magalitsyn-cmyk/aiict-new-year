@@ -1,21 +1,25 @@
-// Ответы Деда Мороза от нейросети через GitHub Models (бесплатно, токен GITHUB_TOKEN из GitHub Actions).
+// Ответы Деда Мороза от Claude по подписке Claude (Pro/Max) через Claude Code в GitHub Actions — без ключа API.
+// Токен подписки: `claude setup-token` → секрет репозитория CLAUDE_CODE_OAUTH_TOKEN.
 // Забирает у API письма без ответа, пишет ответы и сохраняет их обратно.
-// Запуск: .github/workflows/santa-replies.yml. В лог не пишем ни текст писем, ни ответы.
+// Запуск: .github/workflows/santa-replies.yml. В лог не пишем ни текст писем, ни ответы (кроме тестового письма).
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const {
-  GITHUB_TOKEN, YC_SECRET_ACCESS_KEY, BUCKET = "aiict-new-year",
-  SANTA_MODEL = "openai/gpt-4.1-mini", API_URL: API_OVERRIDE = "", BATCH = "20",
+  CLAUDE_CODE_OAUTH_TOKEN, YC_SECRET_ACCESS_KEY, BUCKET = "aiict-new-year",
+  SANTA_MODEL = "sonnet", API_URL: API_OVERRIDE = "", BATCH = "10", TEST_LETTER = "",
+  CLAUDE_BIN = "claude",
 } = process.env;
-const MODELS_URL = process.env.MODELS_URL || "https://models.github.ai/inference/chat/completions";
 
 const die = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
-if (!GITHUB_TOKEN) die("Нет GITHUB_TOKEN");
-if (!YC_SECRET_ACCESS_KEY) die("Нет секрета YC_SECRET_ACCESS_KEY: из него выводится ключ доступа к API");
+if (!CLAUDE_CODE_OAUTH_TOKEN) die("Нет секрета CLAUDE_CODE_OAUTH_TOKEN: получите его командой `claude setup-token` и добавьте в Settings → Secrets → Actions");
 
 // Тот же секрет, что deploy/backend.sh передаёт функции
 const secret = crypto.createHash("sha256")
-  .update("aiict-santa:" + YC_SECRET_ACCESS_KEY.replace(/\s+/g, "")).digest("hex");
+  .update("aiict-santa:" + (YC_SECRET_ACCESS_KEY || "").replace(/\s+/g, "")).digest("hex");
 
 async function apiUrl() {
   if (API_OVERRIDE) return API_OVERRIDE;
@@ -49,29 +53,49 @@ const SYSTEM = `Ты — Дед Мороз. Ты отвечаешь на пис�
 
 class RateLimit extends Error {}
 
-async function writeReply({ text, name }) {
-  const r = await fetch(MODELS_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: SANTA_MODEL, temperature: 0.9, max_tokens: 700,
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: `${name ? `Автор подписал письмо, имя: ${name}` : "Письмо без подписи"}\n\nПисьмо:\n<<<\n${text}\n>>>` },
-      ],
-    }),
+// Пустая папка: Claude Code не подхватит файлы репозитория (CLAUDE.md и т. п.)
+const WORKDIR = mkdtempSync(join(tmpdir(), "santa-"));
+
+// Один ответ: Claude Code без инструментов, только текст. Письмо передаём через stdin.
+function runClaude(prompt) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(CLAUDE_BIN, ["-p", "--model", SANTA_MODEL, "--system-prompt", SYSTEM, "--tools", "",
+      "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"], { cwd: WORKDIR, env: process.env });
+    let out = "", err = "";
+    const timer = setTimeout(() => { p.kill("SIGKILL"); reject(new Error("Claude не ответил за 3 минуты")); }, 180000);
+    p.stdout.on("data", (d) => { out += d; });
+    p.stderr.on("data", (d) => { err += d; });
+    p.on("error", (e) => { clearTimeout(timer); reject(e); });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      let j = null; try { j = JSON.parse(out); } catch { /* не JSON */ }
+      const msg = String(j?.result ?? (out || err)).trim();
+      if (code !== 0 || !j || j.is_error) {
+        if (/limit|лимит|quota|rate|overloaded|429/i.test(msg)) return reject(new RateLimit(msg.slice(0, 200)));
+        return reject(new Error(`Claude Code: код ${code}: ${msg.slice(0, 300)}`));
+      }
+      resolve(msg);
+    });
+    p.stdin.end(prompt);
   });
-  if (r.status === 429) throw new RateLimit(r.headers.get("retry-after") || "");
-  if (!r.ok) throw new Error(`GitHub Models: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
-  let out = String((await r.json()).choices?.[0]?.message?.content || "").trim();
+}
+
+async function writeReply({ text, name }) {
+  let out = await runClaude(`${name ? `Автор подписал письмо, имя: ${name}` : "Письмо без подписи"}\n\nПисьмо:\n<<<\n${text}\n>>>`);
   out = out.replace(/\*\*|__|^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").slice(0, 1500).trim();
-  if (out.length < 20) throw new Error("Пустой ответ модели");
+  if (out.length < 20) throw new Error("Пустой ответ Claude");
   if (!/Дед Мороз/.test(out.slice(-80))) out += "\n\nТвой Дед Мороз 🎅";
   return out;
 }
+
+// Проверка без сайта: ответ на тестовое письмо печатается в лог
+if (TEST_LETTER.trim()) {
+  console.log(`Модель: ${SANTA_MODEL}\n--- Тестовое письмо ---\n${TEST_LETTER}\n--- Ответ Деда Мороза ---`);
+  try { console.log(await writeReply({ text: TEST_LETTER.trim(), name: null })); }
+  catch (e) { die(e instanceof RateLimit ? `Лимит подписки Claude: ${e.message}` : e.message); }
+  process.exit(0);
+}
+if (!YC_SECRET_ACCESS_KEY) die("Нет секрета YC_SECRET_ACCESS_KEY: из него выводится ключ доступа к API");
 
 const API = await apiUrl();
 const call = async (action, data) => {
@@ -90,7 +114,7 @@ for (const l of letters) {
   try {
     replies.push({ id: l.id, hash: l.hash, reply: await writeReply(l) });
   } catch (e) {
-    if (e instanceof RateLimit) { console.log(`::warning::Лимит GitHub Models исчерпан (retry-after: ${e.message || "?"}), остальные письма — в следующий запуск`); break; }
+    if (e instanceof RateLimit) { console.log(`::warning::Лимит подписки Claude (${e.message}), остальные письма — в следующий запуск`); break; }
     failed++; console.log(`::warning::${e.message}`);
   }
 }

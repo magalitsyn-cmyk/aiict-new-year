@@ -1,0 +1,33 @@
+name: Santa data
+
+# Письма без ответа — для сессии Claude, которая пишет ответы Деда Мороза
+# (см. tools/santa/INSTRUCTIONS.md). Репозиторий публичный, поэтому письма приходят
+# в лог только конвертом, запечатанным открытым ключом сессии (вход pubkey):
+# прочитать их может только она. Ничего не записывает (кроме отметки «за письмами заходили»).
+
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: "Открытый ключ сессии (base64, SPKI DER)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Письма (конвертом)
+        run: node .github/scripts/santa-relay.mjs data
+        env:
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          API_URL: ${{ vars.AIICT_API_URL }}
+          PUBKEY: ${{ inputs.pubkey }}
