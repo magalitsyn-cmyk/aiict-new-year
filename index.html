@@ -2,25 +2,76 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>С Новым годом! — Центр ИИЦТ</title>
-  <meta name="description" content="Новогодний сайт Центра «Искусственный интеллект и цифровые технологии»">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Адвент-календарь — Центр ИИЦТ</title>
+  <meta name="description" content="Новогодний адвент-календарь Центра «Искусственный интеллект и цифровые технологии»: событие на каждый рабочий день декабря">
+  <meta name="theme-color" content="#0b1026">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ИИЦТ Декабрь">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <canvas id="snow" aria-hidden="true"></canvas>
-  <main class="hero">
-    <p class="eyebrow">Центр ИИЦТ · Искусственный интеллект и цифровые технологии</p>
-    <h1>С Новым <span>2027</span> годом!</h1>
-    <p class="lead">Спасибо за год открытий, моделей и смелых идей. Пусть новый год принесёт больше вдохновения, точных прогнозов и тёплых встреч.</p>
-    <div class="countdown" id="countdown" aria-live="polite">
-      <div><b id="d">0</b><small>дней</small></div>
-      <div><b id="h">0</b><small>часов</small></div>
-      <div><b id="m">0</b><small>минут</small></div>
-      <div><b id="s">0</b><small>секунд</small></div>
+
+  <header class="top">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="40" height="40">
+      <div>
+        <p class="eyebrow">Центр ИИЦТ</p>
+        <h1>Адвент-календарь</h1>
+      </div>
     </div>
-  </main>
-  <footer>© Центр ИИЦТ, 2026</footer>
+    <button class="install" id="installBtn" hidden>Установить</button>
+  </header>
+
+  <div class="layout">
+    <aside class="side">
+      <section class="panel today" id="today" aria-live="polite"></section>
+
+      <section class="panel countdown-panel" id="countdownPanel">
+        <h2>До Нового года</h2>
+        <div class="countdown">
+          <div><b id="cd-d">0</b><small>дней</small></div>
+          <div><b id="cd-h">00</b><small>часов</small></div>
+          <div><b id="cd-m">00</b><small>минут</small></div>
+          <div><b id="cd-s">00</b><small>секунд</small></div>
+        </div>
+      </section>
+
+      <section class="panel progress-panel">
+        <h2>Мой декабрь</h2>
+        <p class="muted" id="progressText"></p>
+        <div class="bar"><span id="progressBar"></span></div>
+        <button class="ghost" id="icsAll">📅 Добавить всё в календарь</button>
+      </section>
+    </aside>
+
+    <main class="calendar" id="calendar" aria-label="Календарь декабря"></main>
+  </div>
+
+  <footer>Центр «Искусственный интеллект и цифровые технологии» · Декабрь 2026</footer>
+
+  <nav class="tabbar" aria-label="Разделы">
+    <a href="#today" data-tab="today"><span>⭐</span>Сегодня</a>
+    <a href="#calendar" data-tab="calendar"><span>🗓️</span>Декабрь</a>
+    <a href="#day-29" data-tab="final"><span>🥂</span>Финал</a>
+  </nav>
+
+  <dialog id="sheet" class="sheet">
+    <form method="dialog" class="sheet-close"><button aria-label="Закрыть">✕</button></form>
+    <div id="sheetBody"></div>
+  </dialog>
+
+  <div class="ios-hint" id="iosHint" hidden>
+    Чтобы установить приложение: нажмите <b>Поделиться</b> → <b>На экран «Домой»</b>
+    <button aria-label="Скрыть" id="iosHintClose">✕</button>
+  </div>
+
   <script src="script.js"></script>
 </body>
 </html>
