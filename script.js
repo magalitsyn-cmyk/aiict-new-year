@@ -23,9 +23,9 @@ const DAYS = [
   { d: 3, w: 0, emoji: "🍊", title: "Мандариновая дегустация вслепую",
     text: "Пробуем 3–4 сорта, угадываем страну и выбираем чемпиона.",
     prep: "3–4 сорта мандаринов, повязка на глаза" },
-  { d: 4, w: 0, emoji: "🦌", title: "День шапок",
-    text: "Все в колпаках и оленьих рогах, делаем общее фото отдела.",
-    prep: "Колпак или оленьи рога" },
+  { d: 4, w: 0, emoji: "📸", title: "День фотографий", photos: true,
+    text: "Делаем индивидуальные и групповые фото. Обрабатываем их ИИ и загружаем готовые снимки сюда, в общий альбом, а потом голосуем за самое понравившееся.",
+    prep: "Праздничный образ для фото и идея, как обработать снимок с помощью ИИ" },
 
   { d: 7, w: 1, emoji: "❄️", title: "Снежинки",
     text: "В обед каждый вырезает свою снежинку и клеит её на окно.",
@@ -197,12 +197,14 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
+    ${day.photos ? albumHtml(day) : ""}
     <div class="actions">
       <button class="btn ${isJoined ? "joined" : ""}" data-join="${day.d}">${isJoined ? "✓ Я участвую" : "Буду участвовать"}</button>
       <button class="btn secondary" data-ics="${day.d}">📅 В календарь</button>
     </div>`;
   const dlg = $("#sheet");
   if (!dlg.open) dlg.showModal();
+  if (day.photos) loadAlbum(day.d);
 }
 
 function toggleJoin(n) {
@@ -221,6 +223,172 @@ function renderProgress() {
     : `${total} событий за декабрь. Отмечайте, где участвуете, — откройте любой день.`;
   $("#progressBar").style.width = `${Math.round((count / total) * 100)}%`;
 }
+
+/* ===== Фотоальбом =====
+   Фото хранятся в том же бакете Yandex Object Storage, в папке photos/<день>/.
+   Загрузка и просмотр идут напрямую в хранилище (настройка бакета — в README). */
+const BUCKET = (location.hostname.match(/^(.+)\.website\.yandexcloud\.net$/) || [])[1] || "aiict-new-year";
+const STORAGE = `https://storage.yandexcloud.net/${BUCKET}`;
+const MAX_SIDE = 2560;
+
+function albumHtml(day) {
+  return `<section class="album" data-album="${day.d}">
+    <div class="album-head"><b>📷 Альбом и голосование</b><span class="muted" id="albumCount"></span></div>
+    <label class="btn upload">⬆️ Загрузить фото
+      <input type="file" accept="image/*" multiple data-upload="${day.d}" hidden>
+    </label>
+    <p class="muted small" id="albumStatus">Можно выбрать сразу несколько готовых фото.</p>
+    <div class="gallery" id="gallery"></div>
+  </section>`;
+}
+
+// Список объектов по префиксу (с постраничной выдачей)
+async function listObjects(prefix) {
+  const out = [];
+  let token = "";
+  do {
+    const q = `list-type=2&prefix=${encodeURIComponent(prefix)}&max-keys=1000` +
+      (token ? `&continuation-token=${encodeURIComponent(token)}` : "");
+    const res = await fetch(`${STORAGE}?${q}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const xml = new DOMParser().parseFromString(await res.text(), "application/xml");
+    for (const c of xml.getElementsByTagName("Contents")) {
+      out.push({
+        key: c.getElementsByTagName("Key")[0].textContent,
+        time: c.getElementsByTagName("LastModified")[0]?.textContent || "",
+      });
+    }
+    const next = xml.getElementsByTagName("NextContinuationToken")[0];
+    token = xml.getElementsByTagName("IsTruncated")[0]?.textContent === "true" && next ? next.textContent : "";
+  } while (token);
+  return out;
+}
+
+/* Голосование: голос — пустой объект votes/<день>/<id участника>/<имя фото>.
+   У каждого участника засчитывается только последний голос. */
+function voterId() {
+  let id = store.get("aiict-voter", "");
+  if (!id) { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); store.set("aiict-voter", id); }
+  return id;
+}
+
+async function loadVotes(n) {
+  const latest = new Map(); // участник -> { photo, time }
+  for (const { key, time } of await listObjects(`votes/${n}/`)) {
+    const [, , voter, photo] = key.split("/");
+    if (!voter || !photo) continue;
+    const prev = latest.get(voter);
+    if (!prev || time >= prev.time) latest.set(voter, { photo, time });
+  }
+  const counts = new Map();
+  for (const { photo } of latest.values()) counts.set(photo, (counts.get(photo) || 0) + 1);
+  return { counts, mine: latest.get(voterId())?.photo || "" };
+}
+
+async function loadAlbum(n) {
+  const gal = $("#gallery");
+  if (!gal) return;
+  try {
+    const [objs, votes] = await Promise.all([
+      listObjects(`photos/${n}/`),
+      loadVotes(n).catch(() => ({ counts: new Map(), mine: "" })),
+    ]);
+    if (!$("#gallery")) return;
+    const photos = objs.map((o) => o.key.split("/").pop()).filter((k) => /\.(jpe?g|png|webp)$/i.test(k));
+    const { counts, mine } = votes;
+    const top = Math.max(0, ...photos.map((p) => counts.get(p) || 0));
+    // Лидеры голосования — первыми, остальные — от новых к старым
+    photos.sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || b.localeCompare(a));
+    $("#albumCount").textContent = photos.length ? `${photos.length} фото` : "";
+    gal.innerHTML = photos.length
+      ? photos.map((p) => {
+        const url = `${STORAGE}/photos/${n}/${encodeURIComponent(p)}`;
+        const c = counts.get(p) || 0;
+        const leader = top > 0 && c === top;
+        return `<figure class="${leader ? "leader" : ""}">
+          <a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="" loading="lazy"></a>
+          ${leader ? `<span class="crown" title="Лидер голосования">🏆</span>` : ""}
+          <button class="vote ${p === mine ? "mine" : ""}" data-vote="${n}" data-photo="${esc(p)}"
+            aria-label="${p === mine ? "Ваш голос" : "Голосовать за это фото"}">${p === mine ? "♥" : "♡"} ${c}</button>
+        </figure>`;
+      }).join("")
+      : `<p class="muted small">Пока пусто — загрузите первое фото!</p>`;
+    if (photos.length) {
+      $("#albumStatus").textContent = mine
+        ? "Ваш голос учтён. Можно передумать — нажмите ♡ на другом фото."
+        : "Голосуйте за самое понравившееся фото — нажмите ♡. Один голос на человека.";
+    }
+  } catch {
+    gal.innerHTML = `<p class="muted small">Альбом сейчас недоступен. Проверьте интернет и попробуйте позже.</p>`;
+  }
+}
+
+async function vote(n, photo, btn) {
+  btn.disabled = true;
+  try {
+    const res = await fetch(`${STORAGE}/votes/${n}/${voterId()}/${encodeURIComponent(photo)}`, {
+      method: "PUT", body: "", headers: { "Content-Type": "text/plain" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await loadAlbum(n);
+  } catch {
+    btn.disabled = false;
+    if ($("#albumStatus")) $("#albumStatus").textContent = "Не удалось проголосовать, попробуйте ещё раз.";
+  }
+}
+
+// Уменьшаем большие снимки, чтобы загрузка шла быстро; маленькие отправляем как есть
+async function prepareImage(file) {
+  const web = /^image\/(jpeg|png|webp)$/.test(file.type);
+  if (!file.type.startsWith("image/")) throw new Error("Это не изображение");
+  let bmp = null;
+  try { bmp = await createImageBitmap(file); } catch { /* формат не читается браузером */ }
+  if (!bmp) {
+    if (web) return file;
+    throw new Error("Формат не поддерживается, сохраните фото как JPG или PNG");
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  if (web && scale === 1 && file.size < 4e6) return file;
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("Не удалось обработать фото"))), "image/jpeg", 0.9));
+}
+
+async function uploadPhotos(n, files) {
+  const status = $("#albumStatus");
+  let done = 0, failed = 0;
+  for (const file of files) {
+    status.textContent = `Загружаю ${done + failed + 1} из ${files.length}…`;
+    try {
+      const blob = await prepareImage(file);
+      const ext = { "image/png": "png", "image/webp": "webp" }[blob.type] || "jpg";
+      const key = `photos/${n}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const res = await fetch(`${STORAGE}/${key}`, {
+        method: "PUT", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      done++;
+    } catch (err) {
+      console.warn("Фото не загружено:", file.name, err);
+      failed++;
+    }
+  }
+  await loadAlbum(n);
+  if ($("#albumStatus")) {
+    $("#albumStatus").textContent = failed
+      ? `Загружено ${done} из ${files.length}. Не получилось: ${failed} — попробуйте ещё раз или другой формат (JPG, PNG).`
+      : `Готово! Загружено фото: ${done}. Теперь можно голосовать ♡`;
+  }
+}
+
+document.addEventListener("change", (e) => {
+  const input = e.target.closest("[data-upload]");
+  if (!input || !input.files.length) return;
+  uploadPhotos(Number(input.dataset.upload), [...input.files]);
+  input.value = "";
+});
 
 /* ===== Экспорт в календарь (.ics) ===== */
 function icsEscape(s) { return String(s).replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n"); }
@@ -254,9 +422,10 @@ function downloadIcs(days, name) {
 
 /* ===== События интерфейса ===== */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-open],[data-join],[data-ics]");
+  const t = e.target.closest("[data-open],[data-join],[data-ics],[data-vote]");
   if (!t) return;
-  if (t.dataset.open) openDay(Number(t.dataset.open));
+  if (t.dataset.vote) vote(Number(t.dataset.vote), t.dataset.photo, t);
+  else if (t.dataset.open) openDay(Number(t.dataset.open));
   else if (t.dataset.join) toggleJoin(Number(t.dataset.join));
   else if (t.dataset.ics) downloadIcs([DAYS.find((d) => d.d === Number(t.dataset.ics))], `aiict-${t.dataset.ics}-dec.ics`);
 });

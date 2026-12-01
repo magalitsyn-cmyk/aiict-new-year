@@ -149,6 +149,21 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 .btn { border: 0; border-radius: 12px; padding: 12px; font-weight: 600; background: var(--tangerine); color: #2a1500; }
 .btn.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--line); font-weight: 500; }
+.album { margin: 16px 0 4px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.album-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.btn.upload { display: block; text-align: center; cursor: pointer; background: var(--accent); color: #04203a; }
+.album .small, .sheet .small { font-size: .85rem; margin: 8px 0 0; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 10px; }
+.gallery figure { position: relative; }
+.gallery a { display: block; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--bg); }
+.gallery .leader a { outline: 2px solid var(--gold); outline-offset: -2px; }
+.gallery .crown { position: absolute; top: 4px; left: 4px; font-size: 1.1rem; filter: drop-shadow(0 1px 2px #000); }
+.vote { position: absolute; right: 4px; bottom: 4px; border: 0; border-radius: 999px; padding: 4px 9px;
+  background: rgba(11, 16, 38, .8); color: var(--fg); font-weight: 600; font-size: .85rem; cursor: pointer; }
+.vote.mine { background: #ff5d7a; color: #fff; }
+.vote:disabled { opacity: .6; }
+.gallery img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gallery p { grid-column: 1 / -1; }
 .btn.joined { background: var(--green); color: #002414; }
 
 footer { position: relative; z-index: 1; text-align: center; color: var(--muted); font-size: .8rem; padding: 8px 16px 24px; }
