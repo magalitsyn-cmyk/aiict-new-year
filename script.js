@@ -1197,3 +1197,6 @@ if (API) {
   addEventListener("touchend", end);
   addEventListener("touchcancel", () => { if (startY !== null && pulling) reset(); startY = null; pulling = false; });
 })();
+
+/* ===== Версия приложения ===== */
+document.querySelectorAll("[data-app-version]").forEach((el) => { el.textContent = self.APP_VERSION || "?"; });

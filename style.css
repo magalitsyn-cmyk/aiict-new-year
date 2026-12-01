@@ -406,3 +406,4 @@ html, body { overscroll-behavior-y: contain; }
   border-radius: 50%; font-size: 0; animation: ptr-spin .8s linear infinite;
 }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
+.app-version { opacity: .6; font-size: .8rem; text-align: center; }
