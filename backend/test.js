@@ -56,6 +56,7 @@ const call = async (action, data = {}) => {
 
   // Чат
   await call("chat.send", { token: ivan, text: "Привет всем!" });
+  await new Promise((r) => setTimeout(r, 5)); // разные миллисекунды — порядок сообщений однозначен
   await call("chat.send", { token: maria, text: "Привет, Иван!" });
   r = await call("chat.list", { token: oleg }); assert.equal(r.messages.length, 2); assert.equal(r.messages[1].name, "Петрова Мария");
   r = await call("chat.list", { token: oleg, after: r.messages[0].id }); assert.equal(r.messages.length, 1);
