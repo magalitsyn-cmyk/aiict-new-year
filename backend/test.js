@@ -41,6 +41,19 @@ const call = async (action, data = {}) => {
   await call("letter.set", { token: maria, text: "Мира и добра всем" });
   r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
 
+  // Плейлист
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://youtube.com/watch?v=1" }); assert.equal(r.status, 400, "только Яндекс Музыка");
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://music.yandex.ru/artist/123" }); assert.equal(r.status, 400, "не трек");
+  r = await call("song.set", { token: ivan, title: "", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.status, 400, "без названия");
+  r = await call("song.set", { token: ivan, title: "Frank Sinatra — Jingle Bells", url: "https://music.yandex.ru/album/4058886/track/33311009?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.songs.length, 1); assert.equal(r.my.album, "4058886"); assert.equal(r.my.url, "https://music.yandex.ru/album/4058886/track/33311009");
+  r = await call("song.set", { token: maria, title: "Дискотека Авария — Новогодняя", url: "https://music.yandex.com/track/555/" });
+  assert.equal(r.songs.length, 2); assert.equal(r.my.album, null); assert.equal(r.songs[0].mine, false);
+  r = await call("song.set", { token: ivan, title: "Mariah Carey — All I Want for Christmas Is You", url: "https://music.yandex.ru/album/1/track/2" });
+  assert.equal(r.songs.length, 2, "одна песня на человека"); assert.equal(r.songs[0].name, "Иванов Иван", "порядок добавления сохраняется");
+  r = await call("song.list", { token: oleg }); assert.equal(r.songs.length, 2); assert.equal(r.my, null);
+  r = await call("song.delete", { token: maria }); assert.equal(r.songs.length, 1);
+
   // Чат
   await call("chat.send", { token: ivan, text: "Привет всем!" });
   await call("chat.send", { token: maria, text: "Привет, Иван!" });

@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо" };
+const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -133,6 +133,7 @@ async function signOut(expired) {
   session = null;
   saveSession();
   stopChat();
+  plState = null; plCurrent = null;
   $("#userChip").hidden = true;
   location.hash = "#calendar";
   showAuth(expired ? "Сессия истекла, войдите снова" : "");
@@ -152,7 +153,7 @@ function afterLogin() {
 }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "vote", "mail", "chat", "profile"];
+const VIEWS = ["calendar", "playlist", "vote", "mail", "chat", "profile"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -160,6 +161,7 @@ function showView(v) {
   VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
   $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
   document.body.dataset.view = v;
+  if (v === "playlist") loadPlaylist();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
@@ -354,6 +356,87 @@ async function saveVote() {
   $("#voteSave").disabled = true;
   try { voteState = await api("vote.set", { dm, sn }); renderVote(`✓ Голос сохранён. Его можно изменить до ${lastVoteDay} декабря`); }
   catch (e) { renderVote(e.message, true); }
+}
+
+/* ===== Новогодний плейлист (Яндекс Музыка) ===== */
+let plState = null;
+let plCurrent = null; // uid песни, открытой в плеере
+const ymEmbed = (s) => `https://music.yandex.ru/iframe/${s.album ? `album/${s.album}/` : ""}track/${s.track}`;
+
+async function loadPlaylist() {
+  const body = $("#playlistBody");
+  if (!plState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { plState = await api("song.list"); renderPlaylist(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderPlaylist(msg = "", isErr = false) {
+  const { songs, my } = plState;
+  if (plCurrent && !songs.some((s) => s.uid === plCurrent)) plCurrent = null;
+  const idx = songs.findIndex((s) => s.uid === plCurrent);
+  const cur = songs[idx];
+  const n = songs.length;
+  $("#playlistBody").innerHTML = `
+    <form class="panel song-form" id="songForm">
+      <b>${my ? "Ваша песня в плейлисте ✓" : "Добавьте свою песню"}</b>
+      <label>Исполнитель и название
+        <input id="songTitle" maxlength="120" required placeholder="Например, Frank Sinatra — Jingle Bells" value="${esc(my?.title || "")}">
+      </label>
+      <label>Ссылка на трек в Яндекс Музыке
+        <input id="songUrl" type="url" inputmode="url" required placeholder="https://music.yandex.ru/album/…/track/…" value="${esc(my?.url || "")}">
+      </label>
+      <div class="row">
+        <button class="btn" id="songSave">${my ? "Заменить песню" : "🎶 Добавить в плейлист"}</button>
+        ${my ? `<button type="button" class="btn secondary" id="songDel">Убрать</button>` : ""}
+      </div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
+    </form>
+
+    ${cur ? `<section class="panel player" aria-label="Плеер">
+      <p class="p-title">♫ ${idx + 1}. ${esc(cur.title)}</p>
+      <iframe src="${ymEmbed(cur)}" title="${esc(cur.title)}" allow="autoplay; encrypted-media"></iframe>
+      <div class="row">
+        <button class="btn secondary" id="plPrev" ${n < 2 ? "disabled" : ""}>⏮ Предыдущая</button>
+        <button class="btn secondary" id="plNext" ${n < 2 ? "disabled" : ""}>Следующая ⏭</button>
+        <a class="btn secondary" href="${esc(cur.url)}" target="_blank" rel="noopener">Открыть в Яндекс Музыке ↗</a>
+      </div>
+      <p class="muted small">Если плеер не загрузился или играет только отрывок, войдите в Яндекс в этом браузере или откройте песню в Яндекс Музыке.</p>
+    </section>` : ""}
+
+    <div class="list-head">
+      <h2>В плейлисте ${n} ${plural(n, ["песня", "песни", "песен"])}</h2>
+      ${n ? `<button class="ghost" id="plCopy">📋 Скопировать все ссылки</button>` : ""}
+    </div>
+    ${n ? `<ol class="songs">${songs.map((s, i) => `
+      <li class="panel song ${s.mine ? "mine" : ""} ${s.uid === plCurrent ? "playing" : ""}">
+        <span class="s-num">${i + 1}</span>
+        <div>
+          <p class="s-title">${esc(s.title)}</p>
+          <p class="s-meta muted">${esc(s.name)}${s.mine ? " (вы)" : ""} · <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace("https://", ""))}</a></p>
+        </div>
+        <button class="s-play" data-uid="${esc(s.uid)}" aria-label="Слушать: ${esc(s.title)}">${s.uid === plCurrent ? "♫" : "▶"}</button>
+      </li>`).join("")}</ol>` : `<p class="muted center">Плейлист пока пуст. Добавьте первую песню!</p>`}`;
+
+  const play = (uid) => { plCurrent = uid; renderPlaylist(); $(".player")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+  $$(".s-play").forEach((b) => b.addEventListener("click", () => play(b.dataset.uid)));
+  $("#plPrev")?.addEventListener("click", () => play(songs[(idx - 1 + n) % n].uid));
+  $("#plNext")?.addEventListener("click", () => play(songs[(idx + 1) % n].uid));
+  $("#plCopy")?.addEventListener("click", async () => {
+    const text = songs.map((s, i) => `${i + 1}. ${s.title} — ${s.url}`).join("\n");
+    try { await navigator.clipboard.writeText(text); $("#plCopy").textContent = "✓ Скопировано"; }
+    catch { prompt("Скопируйте список:", text); }
+  });
+  $("#songForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = $("#songTitle").value, url = $("#songUrl").value;
+    $("#songSave").disabled = true;
+    try { plState = await api("song.set", { title, url }); renderPlaylist("✓ Песня в плейлисте"); }
+    catch (x) { renderPlaylist(x.message, true); $("#songTitle").value = title; $("#songUrl").value = url; }
+  });
+  $("#songDel")?.addEventListener("click", async () => {
+    if (!confirm("Убрать вашу песню из плейлиста?")) return;
+    try { plState = await api("song.delete"); renderPlaylist("Песня убрана"); }
+    catch (x) { renderPlaylist(x.message, true); }
+  });
 }
 
 /* ===== Ящик Деда Мороза ===== */
