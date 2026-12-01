@@ -1,108 +1,26 @@
 "use strict";
 
-/* ===== Данные календаря ===== */
-const YEAR = 2026;
-const DM = "img/ded-moroz.svg";
-const SN = "img/snegurochka.svg";
-
-const WEEKS = [
-  { emoji: "🎄", name: "Неделя 1", theme: "Разгон" },
-  { emoji: "✂️", name: "Неделя 2", theme: "Мастерская" },
-  { emoji: "☕", name: "Неделя 3", theme: "Тепло" },
-  { emoji: "🚂", name: "Неделя 4", theme: "Финишная прямая" },
-  { emoji: "🥂", name: "Последние дни", theme: "Финал" },
-];
-
-const DAYS = [
-  { d: 1, w: 0, emoji: "🎶", title: "Старт",
-    text: "Вешаем календарь и гирлянду. Каждый добавляет одну песню в общий новогодний плейлист, и с этого дня он тихо играет в кабинете.",
-    prep: "Одна любимая новогодняя песня для плейлиста" },
-  { d: 2, w: 0, emoji: "✉️", img: [DM], title: "Письмо Деду Морозу",
-    text: "Каждый пишет письмо Деду Морозу: одно желание для себя и одно для всего Центра на 2027 год. Письма опускаем в почтовый ящик Деда Мороза, а на финале он анонимно зачитает самые интересные.",
-    prep: "Конверты, бумага и коробка — «почтовый ящик Деда Мороза»" },
-  { d: 3, w: 0, emoji: "🍊", title: "Мандариновая дегустация вслепую",
-    text: "Пробуем 3–4 сорта, угадываем страну и выбираем чемпиона.",
-    prep: "3–4 сорта мандаринов, повязка на глаза" },
-  { d: 4, w: 0, emoji: "🦌", title: "День шапок",
-    text: "Все в колпаках и оленьих рогах, делаем общее фото отдела.",
-    prep: "Колпак или оленьи рога" },
-
-  { d: 7, w: 1, emoji: "❄️", title: "Снежинки",
-    text: "В обед каждый вырезает свою снежинку и клеит её на окно.",
-    prep: "Бумага и ножницы" },
-  { d: 8, w: 1, emoji: "👶", title: "«Угадай, кто это»",
-    text: "Каждый присылает своё детское фото с новогоднего утренника, все угадывают.",
-    prep: "Прислать организатору детское фото с утренника" },
-  { d: 9, w: 1, emoji: "🏰", img: [DM], title: "Викторина «Вотчина Деда Мороза»",
-    text: "За обедом смотрим короткую видеоэкскурсию по Великому Устюгу, а потом устраиваем викторину о Деде Морозе и Снегурочке: откуда они родом, как их встречают в разных городах и какие у них традиции.",
-    prep: "Видеоэкскурсия и 10 вопросов для викторины" },
-  { d: 10, w: 1, emoji: "🎄", title: "Именная ёлка",
-    text: "Расписываем прозрачные шары и вешаем на ёлку или пихтовые ветки.",
-    prep: "Прозрачные шары, маркеры по стеклу" },
-  { d: 11, w: 1, emoji: "🧶", title: "День новогоднего свитера",
-    text: "Приходим в самом праздничном или самом нелепом свитере, голосуем за лучший.",
-    prep: "Самый праздничный (или самый нелепый) свитер" },
-
-  { d: 14, w: 2, emoji: "🏆", title: "Доска итогов",
-    text: "Каждый клеит стикер «Чем я горжусь в 2026 году».",
-    prep: "Стикеры, маркеры, свободная доска" },
-  { d: 15, w: 2, emoji: "🍫", title: "Бар горячего шоколада",
-    text: "Какао, маршмеллоу, сливки, корица.",
-    prep: "Какао, маршмеллоу, сливки, корица" },
-  { d: 16, w: 2, emoji: "💌", title: "Комплимент по жребию",
-    text: "Тянем имя коллеги и пишем ему анонимный тёплый комплимент на открытке.",
-    prep: "Открытки и шапка с именами" },
-  { d: 17, w: 2, emoji: "🍵", title: "Чайная дегустация",
-    text: "Каждый приносит необычный чай, выбираем «чай года».",
-    prep: "Пачка необычного чая" },
-  { d: 18, w: 2, emoji: "🎬", title: "Кинообед",
-    text: "За обедом смотрим фрагмент «Иронии судьбы» или «Чародеев», потом викторина по цитатам.",
-    prep: "Фрагмент фильма и вопросы для викторины" },
-
-  { d: 21, w: 3, emoji: "🏅", title: "Номинации «Оскар отдела»",
-    text: "Придумываем шуточные номинации («Самый стойкий к совещаниям», «Повелитель дедлайнов»), голосуем анонимно.",
-    prep: "Список номинаций и коробка для голосования" },
-  { d: 22, w: 3, emoji: "🍷", title: "Глинтвейн-день",
-    text: "Безалкогольный глинтвейн весь день греется в мультиварке.",
-    prep: "Мультиварка, виноградный сок, специи, апельсин" },
-  { d: 23, w: 3, emoji: "🗳️", img: [DM, SN], title: "Выбираем Деда Мороза и Снегурочку",
-    text: "Тайным голосованием выбираем коллег, которые станут Дедом Морозом и Снегурочкой. Остальные помогают собрать костюмы, посох и мешок подарков.",
-    prep: "Бюллетени, коробка для голосования, костюмы Деда Мороза и Снегурочки" },
-  { d: 24, w: 3, emoji: "🥠", title: "Печенье с предсказаниями",
-    text: "Шуточные предсказания про работу отдела.",
-    prep: "Печенье и заготовленные предсказания" },
-  { d: 25, w: 3, emoji: "🎁", img: [DM, SN], title: "Подарки из мешка Деда Мороза",
-    text: "Дед Мороз и Снегурочка обходят кабинеты с мешком сладких подарков. Чтобы получить подарок, нужно рассказать стишок, спеть песенку или загадать загадку.",
-    prep: "Сладкие подарки на каждого и большой мешок" },
-
-  { d: 28, w: 4, emoji: "✍️", title: "Открытки от руки",
-    text: "Каждый пишет каждому коллеге по одной строчке пожелания.",
-    prep: "Открытки по числу коллег" },
-  { d: 29, w: 4, emoji: "🥂", title: "Большой новогодний финал", final: true,
-    text: "Объединяем всё в один большой финал:",
-    list: [
-      "ностальгический стол: оливье в стаканчиках, шуба в рюмках, бутерброды со шпротами;",
-      "тост детским шампанским;",
-      "вручение «Оскаров отдела»;",
-      "раздача открыток, написанных накануне, и записок с пожеланиями из корзины;",
-      "общий лотерейный билет вскладчину;",
-      "Дед Мороз и Снегурочка зачитывают письма из почтового ящика и поздравляют всех с Новым годом.",
-    ],
-    prep: "Продукты для стола, детское шампанское, деньги на лотерейный билет, костюмы Деда Мороза и Снегурочки" },
-  { d: 30, w: 4, emoji: "🍊", title: "Тихий последний день",
-    text: "Без мероприятий: доедаем мандарины, дописываем дела и разъезжаемся пораньше, если получится. Если захочется, можно открыть один из «джокеров»." },
-];
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY } = window.AIICT;
+// Адрес API задаётся в config.js при деплое; без него работает только календарь
+const API = window.AIICT_API || "";
 
 /* ===== Утилиты ===== */
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const WD_FULL = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
 const dateOf = (day) => new Date(YEAR, 11, day.d);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const plural = (n, [one, few, many]) => {
+  const a = n % 10, b = n % 100;
+  return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+};
+const initials = (u) => ((u.last || "")[0] || "") + ((u.first || "")[0] || "");
 
 const store = {
   get(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* хранилище недоступно */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } },
 };
 
 // «Сегодня» можно подменить для проверки: ?date=2026-12-09
@@ -120,13 +38,139 @@ const ALT = { [DM]: "Дед Мороз", [SN]: "Снегурочка" };
 const iconHtml = (day, cls) => day.img
   ? `<span class="${cls} chars">${day.img.map((src) => `<img src="${src}" alt="${ALT[src]}">`).join("")}</span>`
   : `<span class="${cls}">${day.emoji}</span>`;
-const sameDay = (a, b) => a.getTime() === b.getTime();
 const stateOf = (day) => {
-  const t = dateOf(day);
-  return sameDay(t, TODAY) ? "today" : t < TODAY ? "past" : "future";
+  const t = dateOf(day).getTime();
+  return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
+const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо" };
+const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
-let joined = new Set(store.get("aiict-joined", []));
+/* ===== Сессия и API ===== */
+let session = store.get("aiict-session", null); // { token, user }
+let joined = new Set(session?.user?.joined || store.get("aiict-joined", []));
+
+class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+async function api(action, data = {}) {
+  let res;
+  try {
+    // text/plain — «простой» запрос без CORS-preflight
+    res = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({ action, token: session?.token, ...data }) });
+  } catch {
+    throw new ApiError("Нет связи с сервером. Проверьте интернет", 0);
+  }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && session && action !== "login" && action !== "register") signOut(true);
+    throw new ApiError(j.error || "Ошибка сервера", res.status);
+  }
+  return j;
+}
+function saveSession() { session ? store.set("aiict-session", session) : store.del("aiict-session"); }
+
+/* ===== Вход и регистрация ===== */
+let authMode = "login";
+const AUTH_HINTS = {
+  login: "Введите фамилию, имя и PIN-код, которые указали при регистрации.",
+  register: "Укажите настоящие фамилию и имя: по ним вас узнают коллеги в чате и при голосовании. Придумайте PIN-код, с ним вы войдёте с любого устройства.",
+};
+function setAuthMode(m) {
+  authMode = m;
+  $$(".seg button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.mode === m)));
+  $(".auth").classList.toggle("is-register", m === "register");
+  $("#authSubmit").textContent = m === "login" ? "Войти" : "Зарегистрироваться";
+  $("#authHint").textContent = AUTH_HINTS[m];
+  $('#authForm [name="pin"]').autocomplete = m === "login" ? "current-password" : "new-password";
+  $("#authError").textContent = "";
+}
+function showAuth(message) {
+  setAuthMode(authMode);
+  if (message) $("#authError").textContent = message;
+  $("#auth").hidden = false;
+  document.body.classList.add("locked");
+}
+$$(".seg button").forEach((b) => b.addEventListener("click", () => setAuthMode(b.dataset.mode)));
+$("#authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  const last = f.last.value.trim(), first = f.first.value.trim(), pin = f.pin.value.trim();
+  const err = $("#authError");
+  if (!last) return (err.textContent = "Укажите фамилию"), f.last.focus();
+  if (!first) return (err.textContent = "Укажите имя"), f.first.focus();
+  if (!/^\d{4,6}$/.test(pin)) return (err.textContent = "PIN-код — от 4 до 6 цифр"), f.pin.focus();
+  if (authMode === "register" && pin !== f.pin2.value.trim()) return (err.textContent = "PIN-коды не совпадают"), f.pin2.focus();
+  err.textContent = "";
+  const btn = $("#authSubmit");
+  btn.disabled = true;
+  try {
+    session = await api(authMode, { last, first, pin });
+    saveSession();
+    // Отметки «участвую», сделанные до входа, переносим в профиль
+    const merged = new Set([...session.user.joined, ...joined]);
+    if (merged.size !== session.user.joined.length) {
+      session.user.joined = [...merged];
+      saveSession();
+      api("setJoined", { joined: session.user.joined }).catch(() => {});
+    }
+    joined = merged;
+    f.reset();
+    $("#auth").hidden = true;
+    document.body.classList.remove("locked");
+    afterLogin();
+  } catch (x) {
+    err.textContent = x.message;
+    if (x.status === 409) setTimeout(() => { setAuthMode("login"); err.textContent = x.message; }, 0);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function signOut(expired) {
+  if (!expired) {
+    await disablePush(true).catch(() => {});
+    await api("logout").catch(() => {});
+  }
+  session = null;
+  saveSession();
+  stopChat();
+  $("#userChip").hidden = true;
+  location.hash = "#calendar";
+  showAuth(expired ? "Сессия истекла, войдите снова" : "");
+}
+$("#logoutBtn").addEventListener("click", () => signOut(false));
+
+function afterLogin() {
+  const u = session.user;
+  const chip = $("#userChip");
+  chip.innerHTML = `<span class="avatar sm">${esc(initials(u))}</span><span class="chip-name">${esc(u.name)}</span>`;
+  chip.hidden = false;
+  renderCalendar();
+  renderProgress();
+  showView(location.hash.slice(1));
+  startChat();
+  refreshPushBinding();
+}
+
+/* ===== Разделы ===== */
+const VIEWS = ["calendar", "vote", "mail", "chat", "profile"];
+let currentView = "calendar";
+function showView(v) {
+  if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
+  currentView = v;
+  VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
+  $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
+  document.body.dataset.view = v;
+  if (v === "vote") loadVote();
+  if (v === "mail") loadMail();
+  if (v === "chat") openChat();
+  if (v === "profile") renderProfile();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", () => {
+  const dlg = $("#sheet");
+  if (dlg.open) dlg.close();
+  showView(location.hash.slice(1));
+});
 
 /* ===== Сегодня ===== */
 function renderToday() {
@@ -142,18 +186,18 @@ function renderToday() {
       <h3>${esc(today.title)}</h3>
       <p>${esc(today.text)}</p>
       ${today.list ? `<ul>${today.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+      ${linkBtn(today)}
       <button class="ghost" data-open="${today.d}">Подробнее</button>`;
   } else if (TODAY < dateOf(DAYS[0])) {
     html += `<p class="label">Скоро старт</p><div class="big-emoji">🎄</div>
       <h3>Календарь начнётся 1 декабря</h3><p class="muted">Каждый рабочий день — новое маленькое событие.</p>`;
   } else if (!next) {
     html += `<p class="label">Календарь завершён</p><div class="big-emoji">🎆</div>
-      <h3>С Новым 2027 годом!</h3><p class="muted">Спасибо, что были с нами весь декабрь. Капсулу времени откроем через год.</p>`;
+      <h3>С Новым 2027 годом!</h3><p class="muted">Спасибо, что были с нами весь декабрь.</p>`;
   } else {
     html += `<p class="label">Сегодня выходной</p><div class="big-emoji">☃️</div>
       <h3>Отдыхаем!</h3><p class="muted">Следующее событие уже ждёт.</p>`;
   }
-
   if (next) {
     html += `<div class="next">Дальше: <b>${fmt(next)}</b> — ${next.emoji} ${esc(next.title)}
       ${next.prep ? `<br><span class="muted">Подготовить: ${esc(next.prep)}</span>` : ""}</div>`;
@@ -163,8 +207,7 @@ function renderToday() {
 
 /* ===== Календарь ===== */
 function renderCalendar() {
-  const root = $("#calendar");
-  root.innerHTML = WEEKS.map((w, i) => {
+  $("#calendar").innerHTML = WEEKS.map((w, i) => {
     const days = DAYS.filter((d) => d.w === i);
     return `<section class="week" aria-label="${esc(w.name)}">
       <div class="week-head"><span class="w-emoji">${w.emoji}</span><h2>${esc(w.name)}</h2><span class="w-theme">«${esc(w.theme)}»</span></div>
@@ -172,16 +215,14 @@ function renderCalendar() {
     </section>`;
   }).join("");
 }
-
 function dayCard(day) {
   const st = stateOf(day);
   const isJoined = joined.has(day.d);
-  const mark = isJoined ? "✓" : "";
   const cls = ["day", `is-${st}`, day.final ? "is-final" : "", isJoined ? "joined" : ""].join(" ");
   return `<button class="${cls}" id="day-${day.d}" data-open="${day.d}" aria-label="${day.d} декабря: ${esc(day.title)}">
     <div class="date"><b>${day.d}</b><small>${WD[dateOf(day).getDay()]}</small></div>
     <div><div class="title">${iconHtml(day, "t-icon")}${esc(day.title)}</div><div class="teaser">${esc(day.text)}</div></div>
-    <div class="mark" aria-hidden="true">${mark}</div>
+    <div class="mark" aria-hidden="true">${isJoined ? "✓" : ""}</div>
   </button>`;
 }
 
@@ -197,6 +238,7 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
+    ${linkBtn(day)}
     <div class="actions">
       <button class="btn ${isJoined ? "joined" : ""}" data-join="${day.d}">${isJoined ? "✓ Я участвую" : "Буду участвовать"}</button>
       <button class="btn secondary" data-ics="${day.d}">📅 В календарь</button>
@@ -204,15 +246,18 @@ function openDay(n) {
   const dlg = $("#sheet");
   if (!dlg.open) dlg.showModal();
 }
-
 function toggleJoin(n) {
   joined.has(n) ? joined.delete(n) : joined.add(n);
   store.set("aiict-joined", [...joined]);
+  if (session) {
+    session.user.joined = [...joined];
+    saveSession();
+    api("setJoined", { joined: [...joined] }).catch(() => {});
+  }
   renderCalendar();
   renderProgress();
   openDay(n);
 }
-
 function renderProgress() {
   const total = DAYS.length;
   const count = DAYS.filter((d) => joined.has(d.d)).length;
@@ -223,34 +268,327 @@ function renderProgress() {
 }
 
 /* ===== Экспорт в календарь (.ics) ===== */
-function icsEscape(s) { return String(s).replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n"); }
-function ymd(dt) { return `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, "0")}${String(dt.getDate()).padStart(2, "0")}`; }
+const icsEscape = (s) => String(s).replace(/\\/g, "\\\\").replace(/([,;])/g, "\\$1").replace(/\n/g, "\\n");
+const ymd = (dt) => `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, "0")}${String(dt.getDate()).padStart(2, "0")}`;
 function buildIcs(days) {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AIICT//Advent Calendar//RU", "CALSCALE:GREGORIAN",
     "X-WR-CALNAME:Адвент-календарь ИИЦТ"];
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   for (const day of days) {
-    const start = dateOf(day);
-    const end = new Date(YEAR, 11, day.d + 1);
     const desc = [day.text, ...(day.list || []).map((i) => "• " + i), day.prep ? "Что подготовить: " + day.prep : ""]
       .filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT", `UID:aiict-${YEAR}-12-${day.d}@aiict`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${ymd(start)}`, `DTEND;VALUE=DATE:${ymd(end)}`,
+      `DTSTART;VALUE=DATE:${ymd(dateOf(day))}`, `DTEND;VALUE=DATE:${ymd(new Date(YEAR, 11, day.d + 1))}`,
       `SUMMARY:${icsEscape(day.emoji + " " + day.title)}`, `DESCRIPTION:${icsEscape(desc)}`, "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
   return lines.join("\r\n");
 }
 function downloadIcs(days, name) {
-  const blob = new Blob([buildIcs(days)], { type: "text/calendar;charset=utf-8" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([buildIcs(days)], { type: "text/calendar;charset=utf-8" }));
   a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/* ===== Тайное голосование ===== */
+const lastVoteDay = VOTE_RESULTS_DAY - 1;
+$("#voteDeadline").textContent = `Голос можно менять до ${lastVoteDay} декабря включительно. Итоги огласим ${VOTE_RESULTS_DAY} декабря.`;
+let voteState = null;
+
+async function loadVote() {
+  const body = $("#voteBody");
+  if (!voteState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { voteState = await api("vote.get"); renderVote(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderVote(msg = "", isErr = false) {
+  const r = voteState;
+  const body = $("#voteBody");
+  const voters = `${r.voters} ${plural(r.voters, ["человек", "человека", "человек"])}`;
+  if (!r.open) {
+    const block = (role, title, img) => {
+      const list = r.results[role];
+      const max = list[0]?.votes || 1;
+      return `<section class="panel role">
+        <div class="role-head"><img src="${img}" alt="" height="64"><h3>${title}</h3></div>
+        ${list.length ? `<ol class="results">${list.map((c, i) => `<li class="${c.votes === list[0].votes ? "win" : ""}">
+          <span class="r-name">${c.votes === list[0].votes ? "🏆 " : ""}${esc(c.name)}</span>
+          <span class="r-bar"><span style="width:${Math.round((c.votes / max) * 100)}%"></span></span>
+          <b>${c.votes}</b></li>`).join("")}</ol>` : `<p class="muted">Голосов нет</p>`}
+      </section>`;
+    };
+    body.innerHTML = `<p class="center">🎉 Голосование завершено, проголосовали ${voters}.</p>
+      ${block("dm", "Дед Мороз", DM)}${block("sn", "Снегурочка", SN)}`;
+    return;
+  }
+  if (!r.candidates.length) {
+    body.innerHTML = `<section class="panel"><p>Пока, кроме вас, никто не зарегистрировался. Пригласите коллег в приложение — и они появятся в списке кандидатов.</p></section>`;
+    return;
+  }
+  const options = (sel) => `<option value="">— не выбрано —</option>` +
+    r.candidates.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  const nameOf = (id) => r.candidates.find((c) => c.id === id)?.name;
+  const current = (id) => (id ? `Ваш голос: <b>${esc(nameOf(id) || "кандидат удалён")}</b>` : "Вы ещё не выбрали");
+  body.innerHTML = `
+    <section class="panel role">
+      <div class="role-head"><img src="${DM}" alt="" height="64"><div><h3>Дед Мороз</h3><p class="muted small">${current(r.my.dm)}</p></div></div>
+      <select id="voteDm" aria-label="Кандидат в Деды Морозы">${options(r.my.dm)}</select>
+    </section>
+    <section class="panel role">
+      <div class="role-head"><img src="${SN}" alt="" height="64"><div><h3>Снегурочка</h3><p class="muted small">${current(r.my.sn)}</p></div></div>
+      <select id="voteSn" aria-label="Кандидат в Снегурочки">${options(r.my.sn)}</select>
+    </section>
+    <button class="btn wide" id="voteSave">${r.my.dm || r.my.sn ? "Изменить голос" : "Проголосовать"}</button>
+    <p class="${isErr ? "error" : "ok"} center" role="status">${msg}</p>
+    <p class="muted center small">🔒 Уже проголосовали: ${voters}. Кто за кого — не видит никто.</p>`;
+  $("#voteSave").addEventListener("click", saveVote);
+}
+async function saveVote() {
+  const dm = $("#voteDm").value || null, sn = $("#voteSn").value || null;
+  if (!dm && !sn) return renderVote("Выберите хотя бы одного кандидата", true);
+  if (dm && dm === sn) return renderVote("Один человек не может быть и Дедом Морозом, и Снегурочкой", true);
+  $("#voteSave").disabled = true;
+  try { voteState = await api("vote.set", { dm, sn }); renderVote(`✓ Голос сохранён. Его можно изменить до ${lastVoteDay} декабря`); }
+  catch (e) { renderVote(e.message, true); }
+}
+
+/* ===== Ящик Деда Мороза ===== */
+let mailState = null;
+async function loadMail() {
+  const body = $("#mailBody");
+  if (!mailState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { mailState = await api("letter.get"); renderMail(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderMail(msg = "", isErr = false) {
+  const r = mailState;
+  const body = $("#mailBody");
+  $("#mailInfo").textContent = r.open
+    ? `Ящик открыт! В нём ${r.count} ${plural(r.count, ["письмо", "письма", "писем"])}.`
+    : `В ящике уже ${r.count} ${plural(r.count, ["письмо", "письма", "писем"])}. Письмо можно изменить или удалить до ${LETTERS_OPEN_DAY - 1} декабря включительно.`;
+  if (r.open) {
+    body.innerHTML = r.letters.length ? r.letters.map((l) => `
+      <article class="panel letter ${l.mine ? "mine" : ""}">
+        <p class="l-num">Письмо № ${l.n}${l.mine ? " · ваше" : ""}</p>
+        <p class="l-text">${esc(l.text)}</p>
+        <p class="l-from">— ${l.from ? esc(l.from) : "Аноним"}</p>
+      </article>`).join("") : `<p class="muted center">В этом году писем не было.</p>`;
+    return;
+  }
+  const my = r.my;
+  body.innerHTML = `
+    <form class="panel letter-form" id="letterForm">
+      <label for="letterText"><b>${my ? "Ваше письмо в ящике ✓" : "Дорогой Дедушка Мороз!"}</b></label>
+      <textarea id="letterText" rows="8" maxlength="2000" placeholder="В 2027 году я хочу…">${esc(my?.text || "")}</textarea>
+      <div class="row between"><label class="check"><input type="checkbox" id="letterSigned" ${my?.signed ? "checked" : ""}> Подписать письмо моим именем</label>
+        <span class="muted small" id="letterCount"></span></div>
+      <p class="muted small">Без подписи письмо зачитают анонимно. До финала его не видит никто, кроме вас.</p>
+      <div class="row">
+        <button class="btn" id="letterSave">${my ? "Сохранить изменения" : "📮 Отправить письмо"}</button>
+        ${my ? `<button type="button" class="btn secondary" id="letterDel">Удалить</button>` : ""}
+      </div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
+    </form>`;
+  const ta = $("#letterText");
+  const upd = () => { $("#letterCount").textContent = `${ta.value.length} / 2000`; };
+  ta.addEventListener("input", upd);
+  upd();
+  $("#letterForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#letterSave").disabled = true;
+    try {
+      mailState = await api("letter.set", { text: ta.value, signed: $("#letterSigned").checked });
+      renderMail(`✓ Письмо в ящике. Дед Мороз прочитает его ${LETTERS_OPEN_DAY} декабря`);
+    } catch (x) { renderMail(x.message, true); $("#letterText").value = ta.value; }
+  });
+  $("#letterDel")?.addEventListener("click", async () => {
+    if (!confirm("Удалить письмо из ящика?")) return;
+    try { mailState = await api("letter.delete"); renderMail("Письмо удалено"); }
+    catch (x) { renderMail(x.message, true); }
+  });
+}
+
+/* ===== Общий чат ===== */
+let chatMsgs = [];
+let chatLast = null;
+let chatTimer = null;
+let chatBusy = false;
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (ts) => new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+
+async function fetchChat() {
+  if (!session || chatBusy) return;
+  chatBusy = true;
+  try {
+    const r = await api("chat.list", chatLast ? { after: chatLast } : {});
+    const known = new Set(chatMsgs.map((m) => m.id));
+    const fresh = r.messages.filter((m) => !known.has(m.id));
+    if (fresh.length) {
+      chatMsgs.push(...fresh);
+      chatMsgs = chatMsgs.slice(-300);
+      chatLast = chatMsgs[chatMsgs.length - 1].id;
+      if (currentView === "chat") renderChat();
+    } else if (!chatMsgs.length && currentView === "chat") renderChat();
+    updateBadge();
+  } catch { /* повторим при следующем опросе */ }
+  finally { chatBusy = false; }
+}
+function renderChat() {
+  const list = $("#chatList");
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  let lastDay = "";
+  list.innerHTML = chatMsgs.length ? chatMsgs.map((m) => {
+    const day = fmtDay(m.ts);
+    const sep = day !== lastDay ? `<div class="chat-day">${day}</div>` : "";
+    lastDay = day;
+    const me = m.uid === session.user.id;
+    return `${sep}<div class="msg ${me ? "me" : ""}">
+      ${me ? "" : `<div class="m-name">${esc(m.name)}</div>`}
+      <div class="m-text">${esc(m.text)}</div><div class="m-time">${fmtTime(m.ts)}</div></div>`;
+  }).join("") : `<p class="muted center">Сообщений пока нет. Напишите первым! 👋</p>`;
+  if (nearBottom || !list.dataset.init) { list.scrollTop = list.scrollHeight; list.dataset.init = "1"; }
+  markChatSeen();
+}
+function markChatSeen() {
+  if (chatMsgs.length) store.set("aiict-chat-seen", chatMsgs[chatMsgs.length - 1].id);
+  updateBadge();
+}
+function updateBadge() {
+  const seen = store.get("aiict-chat-seen", "");
+  const n = currentView === "chat" ? 0 : chatMsgs.filter((m) => m.id > seen && m.uid !== session?.user?.id).length;
+  $$(".badge").forEach((b) => { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; });
+}
+function scheduleChat() {
+  clearTimeout(chatTimer);
+  if (!session) return;
+  chatTimer = setTimeout(async () => {
+    if (!document.hidden) await fetchChat();
+    scheduleChat();
+  }, currentView === "chat" ? 4000 : 30000);
+}
+function startChat() { if (API) { fetchChat(); scheduleChat(); } }
+function stopChat() { clearTimeout(chatTimer); chatMsgs = []; chatLast = null; $("#chatList").innerHTML = ""; delete $("#chatList").dataset.init; }
+function openChat() {
+  renderChat();
+  fetchChat();
+  scheduleChat();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && session) fetchChat(); });
+
+const chatInput = $("#chatInput");
+chatInput.addEventListener("input", () => {
+  chatInput.style.height = "auto";
+  chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";
+});
+chatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
+    e.preventDefault();
+    $("#chatForm").requestSubmit();
+  }
+});
+$("#chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text) return;
+  const btn = $("#chatForm .send");
+  btn.disabled = true;
+  try {
+    await api("chat.send", { text });
+    chatInput.value = "";
+    chatInput.style.height = "auto";
+    $("#chatList").dataset.init = "";
+    await fetchChat();
+    $("#chatList").scrollTop = $("#chatList").scrollHeight;
+  } catch (x) {
+    alert(x.message);
+  } finally {
+    btn.disabled = false;
+    chatInput.focus();
+  }
+});
+
+/* ===== Профиль и push-уведомления ===== */
+const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64ToBytes = (b64) => {
+  const s = atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+async function currentSub() {
+  if (!pushSupported) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function renderProfile() {
+  const u = session.user;
+  $("#profAvatar").textContent = initials(u);
+  $("#profName").textContent = u.name;
+  $("#pushChat").checked = store.get("aiict-push-chat", false);
+  const status = $("#pushStatus");
+  const on = $("#pushOn"), off = $("#pushOff");
+  if (!pushSupported) {
+    status.textContent = isIos && !standalone
+      ? "Чтобы получать уведомления на iPhone, сначала установите приложение: «Поделиться» → «На экран „Домой“», затем откройте его с главного экрана."
+      : "Этот браузер не поддерживает push-уведомления.";
+    on.hidden = true; off.hidden = true;
+    return;
+  }
+  const sub = await currentSub();
+  if (Notification.permission === "denied") {
+    status.textContent = "Уведомления запрещены в настройках браузера или телефона. Разрешите их для этого сайта и вернитесь сюда.";
+    on.hidden = true; off.hidden = true;
+  } else if (sub && Notification.permission === "granted") {
+    status.textContent = "✅ Уведомления включены на этом устройстве.";
+    on.hidden = true; off.hidden = false;
+  } else {
+    status.textContent = "Уведомления на этом устройстве выключены.";
+    on.hidden = false; off.hidden = true;
+  }
+}
+async function enablePush() {
+  const status = $("#pushStatus");
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { status.textContent = "Без разрешения уведомления не придут."; return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const { vapidPublicKey } = await api("config");
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(vapidPublicKey) });
+    }
+    await api("push.subscribe", { sub: sub.toJSON(), chat: $("#pushChat").checked });
+  } catch (e) {
+    status.textContent = "Не удалось включить уведомления: " + e.message;
+    return;
+  }
+  renderProfile();
+}
+async function disablePush(silent) {
+  const sub = await currentSub();
+  if (sub) {
+    await api("push.unsubscribe", { endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  if (!silent) renderProfile();
+}
+// После входа привязываем подписку устройства к текущему пользователю
+async function refreshPushBinding() {
+  if (!pushSupported || Notification.permission !== "granted") return;
+  const sub = await currentSub().catch(() => null);
+  if (sub) api("push.subscribe", { sub: sub.toJSON(), chat: store.get("aiict-push-chat", false) }).catch(() => {});
+}
+$("#pushOn").addEventListener("click", enablePush);
+$("#pushOff").addEventListener("click", () => disablePush(false));
+$("#pushChat").addEventListener("change", async (e) => {
+  store.set("aiict-push-chat", e.target.checked);
+  const sub = await currentSub();
+  if (sub) api("push.subscribe", { sub: sub.toJSON(), chat: e.target.checked }).catch(() => {});
+});
 
 /* ===== События интерфейса ===== */
 document.addEventListener("click", (e) => {
@@ -262,16 +600,6 @@ document.addEventListener("click", (e) => {
 });
 $("#icsAll").addEventListener("click", () => downloadIcs(DAYS, "aiict-advent-2026.ics"));
 $("#sheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-
-// Подсветка вкладки в мобильной панели
-const tabs = [...document.querySelectorAll(".tabbar a")];
-function setTab(name) { tabs.forEach((a) => a.classList.toggle("active", a.dataset.tab === name)); }
-tabs.forEach((a) => a.addEventListener("click", () => setTab(a.dataset.tab)));
-window.addEventListener("scroll", () => {
-  const finalTop = $("#day-29")?.getBoundingClientRect().top ?? Infinity;
-  const calTop = $("#calendar").getBoundingClientRect().top;
-  setTab(finalTop < innerHeight * 0.5 ? "final" : calTop < innerHeight * 0.3 ? "calendar" : "today");
-}, { passive: true });
 
 /* ===== Обратный отсчёт ===== */
 const NY = new Date(YEAR + 1, 0, 1);
@@ -298,12 +626,14 @@ $("#installBtn").addEventListener("click", async () => {
   installEvt = null;
   $("#installBtn").hidden = true;
 });
-const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-if (isIos && !standalone && !store.get("aiict-ios-hint", false)) $("#iosHint").hidden = false;
-$("#iosHintClose").addEventListener("click", () => { $("#iosHint").hidden = true; store.set("aiict-ios-hint", true); });
+if (isIos && !standalone && !store.get("aiict-ios-hint", false)) { $("#iosHint").hidden = false; document.body.classList.add("hint-on"); }
+$("#iosHintClose").addEventListener("click", () => {
+  $("#iosHint").hidden = true;
+  document.body.classList.remove("hint-on");
+  store.set("aiict-ios-hint", true);
+});
 
-if ("serviceWorker" in navigator && location.protocol === "https:") {
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
@@ -337,9 +667,29 @@ function startSnow() {
 }
 
 /* ===== Запуск ===== */
+if (!API) $$("[data-api]").forEach((el) => { el.hidden = true; });
+document.body.classList.toggle("no-api", !API);
 renderToday();
 renderCalendar();
 renderProgress();
 tick();
 setInterval(tick, 1000);
 startSnow();
+
+if (API) {
+  if (session) {
+    afterLogin();
+    // Проверяем сессию и подтягиваем свежий профиль (отметки с других устройств)
+    api("me").then((r) => {
+      session.user = r.user;
+      saveSession();
+      joined = new Set(r.user.joined);
+      renderCalendar();
+      renderProgress();
+    }).catch(() => {});
+  } else {
+    showAuth();
+  }
+} else {
+  showView("calendar");
+}
