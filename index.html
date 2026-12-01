@@ -28,7 +28,7 @@
       </div>
     </div>
     <nav class="topnav" aria-label="Разделы">
-      <a href="#calendar" data-view="calendar">🗓️ Календарь</a>
+      <a href="#calendar" data-view="calendar">🏠 Главная</a>
       <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
       <a href="#photos" data-view="photos" data-api>📸 Фото</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
@@ -42,36 +42,48 @@
     </div>
   </header>
 
-  <!-- Календарь -->
+  <!-- Главная: карусель дней + плитки разделов -->
   <div class="view" id="view-calendar">
-    <div class="layout">
-      <aside class="side">
-        <section class="panel greet">
-          <img src="img/ded-moroz.svg" alt="Дед Мороз" width="75" height="112">
-          <div><b>Дед Мороз и Снегурочка</b><p>поздравляют Центр ИИЦТ с наступающим 2027 годом!</p></div>
-          <img src="img/snegurochka.svg" alt="Снегурочка" width="60" height="112">
-        </section>
-        <section class="panel today" id="today" aria-live="polite"></section>
-
-        <section class="panel countdown-panel">
-          <h2>До Нового года</h2>
+    <div class="home">
+      <section class="panel hero">
+        <img class="hero-dm" src="img/ded-moroz.svg" alt="Дед Мороз" width="64" height="96">
+        <div class="hero-mid">
+          <p class="hero-label">До Нового 2027 года</p>
           <div class="countdown">
             <div><b id="cd-d">0</b><small>дней</small></div>
-            <div><b id="cd-h">00</b><small>часов</small></div>
-            <div><b id="cd-m">00</b><small>минут</small></div>
-            <div><b id="cd-s">00</b><small>секунд</small></div>
+            <div><b id="cd-h">00</b><small>час</small></div>
+            <div><b id="cd-m">00</b><small>мин</small></div>
+            <div><b id="cd-s">00</b><small>сек</small></div>
           </div>
-        </section>
+        </div>
+        <img class="hero-sn" src="img/snegurochka.svg" alt="Снегурочка" width="52" height="96">
+      </section>
 
-        <section class="panel progress-panel">
-          <h2>Мой декабрь</h2>
-          <p class="muted" id="progressText"></p>
+      <section class="cal" aria-label="Календарь декабря">
+        <div class="cal-head">
+          <h2>Календарь <span class="muted" id="calWeek"></span></h2>
+          <div class="cal-nav">
+            <button class="round" id="calToday" title="К сегодняшнему дню">Сегодня</button>
+            <button class="round" id="calPrev" aria-label="Предыдущий день">‹</button>
+            <button class="round" id="calNext" aria-label="Следующий день">›</button>
+          </div>
+        </div>
+        <div class="strip" id="strip" role="tablist" aria-label="Дни декабря"></div>
+        <div class="carousel" id="days"></div>
+      </section>
+
+      <section class="tiles" aria-label="Разделы">
+        <a class="tile t-playlist" href="#playlist" data-api><span class="t-ico">🎶</span><b>Плейлист</b><small id="tPlaylist">Новогодние песни</small></a>
+        <a class="tile t-photos" href="#photos" data-api><span class="t-ico">📸</span><b>Фотоальбом</b><small id="tPhotos">Фото и голосование</small></a>
+        <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
+        <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
+        <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
+        <div class="tile t-progress">
+          <span class="t-ico">⭐</span><b>Мой декабрь</b><small id="progressText"></small>
           <div class="bar"><span id="progressBar"></span></div>
-          <button class="ghost" id="icsAll">📅 Добавить всё в календарь</button>
-        </section>
-      </aside>
-
-      <main class="calendar" id="calendar" aria-label="Календарь декабря"></main>
+          <button class="link" id="icsAll">📅 Всё в календарь</button>
+        </div>
+      </section>
     </div>
     <footer>Центр «Искусственный интеллект и цифровые технологии» · Декабрь 2026</footer>
   </div>
@@ -213,11 +225,9 @@
   </div>
 
   <nav class="tabbar" aria-label="Разделы">
-    <a href="#calendar" data-view="calendar"><span>🗓️</span>Календарь</a>
+    <a href="#calendar" data-view="calendar"><span>🏠</span>Главная</a>
     <a href="#playlist" data-view="playlist" data-api><span>🎶</span>Плейлист</a>
     <a href="#photos" data-view="photos" data-api><span>📸</span>Фото</a>
-    <a href="#vote" data-view="vote" data-api><span>🗳️</span>Выборы</a>
-    <a href="#mail" data-view="mail" data-api><span>✉️</span>Ящик</a>
     <a href="#chat" data-view="chat" data-api><span>💬<i class="badge" hidden></i></span>Чат</a>
     <a href="#profile" data-view="profile" data-api><span>👤</span>Профиль</a>
   </nav>
