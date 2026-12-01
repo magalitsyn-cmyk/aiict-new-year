@@ -28,12 +28,39 @@ function cleanName(s, label) {
 }
 const userId = (last, first) => `${last}|${first}`.toLowerCase().replace(/ё/g, "е");
 const displayName = (u) => `${u.last} ${u.first}`;
-function checkPin(pin) {
+function checkPin(pin, { strict } = {}) {
   const p = String(pin || "");
-  if (!/^\d{4,6}$/.test(p)) fail(400, "PIN-код — от 4 до 6 цифр");
+  // Новые PIN-коды — ровно 6 цифр: по PIN-коду без имени входят, поэтому короткие легко подобрать.
+  // Старые PIN-коды из 4–5 цифр продолжают работать.
+  if (strict ? !/^\d{6}$/.test(p) : !/^\d{4,6}$/.test(p)) fail(400, strict ? "PIN-код — ровно 6 цифр" : "PIN-код — от 4 до 6 цифр");
   return p;
 }
 const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString("hex");
+const pinMatches = (u, pin) => crypto.timingSafeEqual(Buffer.from(hashPin(pin, u.salt), "hex"), Buffer.from(u.hash, "hex"));
+
+// Секрет сервера для индекса PIN-кодов: по PIN-коду быстро находим пользователя, сам PIN не хранится
+let pepper;
+async function getPepper() {
+  if (pepper) return pepper;
+  try { await store.put({ pk: "config", sk: "pepper", value: crypto.randomBytes(32).toString("hex") }, { ifNotExists: true }); }
+  catch (e) { if (e.code !== "EXISTS") throw e; }
+  pepper = (await store.get("config", "pepper")).value;
+  return pepper;
+}
+const pinKey = async (pin) => crypto.createHmac("sha256", await getPepper()).update("pin:" + pin).digest("hex");
+
+// Ограничение попыток по IP: перебор PIN-кодов и проверка «занят ли PIN» при регистрации
+const RL_MAX = 10, RL_WINDOW = 15 * 60 * 1000;
+async function rateCheck(ip) {
+  const r = await store.get("rl", ip);
+  if (r && r.until > Date.now() && r.n >= RL_MAX) fail(429, "Слишком много попыток. Попробуйте через 15 минут");
+}
+async function rateFail(ip) {
+  let r = await store.get("rl", ip);
+  if (!r || r.until <= Date.now()) r = { pk: "rl", sk: ip, n: 0, until: Date.now() + RL_WINDOW };
+  r.n += 1;
+  await store.put(r);
+}
 
 async function newSession(u) {
   const token = crypto.randomBytes(24).toString("base64url");
@@ -51,29 +78,135 @@ async function auth(token) {
   return u;
 }
 
-async function register({ last, first, pin }) {
-  last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin);
+// Все, кому подходит PIN: по индексу и среди старых аккаунтов (зарегистрированы по ФИО, ещё без индекса)
+async function findByPin(pin) {
+  const key = await pinKey(pin);
+  const found = [];
+  const idx = await store.get("pin", key);
+  if (idx) {
+    const u = await store.get("user", idx.uid);
+    if (u && pinMatches(u, pin)) found.push(u);
+  }
+  for (const u of await store.query("user")) {
+    if (!u.pinKey && pinMatches(u, pin)) found.push(u);
+  }
+  return { key, found };
+}
+
+async function register({ last, first, pin }, ip) {
+  last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin, { strict: true });
+  await rateCheck(ip);
+  const sk = userId(last, first);
+  if (await store.get("user", sk)) fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+  const { key, found } = await findByPin(pin);
+  try {
+    if (found.length) { const e = new Error("exists"); e.code = "EXISTS"; throw e; }
+    await store.put({ pk: "pin", sk: key, uid: sk }, { ifNotExists: true });
+  } catch (e) {
+    if (e.code !== "EXISTS") throw e;
+    await rateFail(ip);
+    fail(422, "Этот PIN-код уже занят. Придумайте другой");
+  }
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { pk: "user", sk: userId(last, first), last, first, salt, hash: hashPin(pin, salt), failed: 0, lockUntil: 0, joined: [], at: Date.now() };
+  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], at: Date.now() };
   try { await store.put(u, { ifNotExists: true }); }
-  catch (e) { if (e.code === "EXISTS") fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`); throw e; }
+  catch (e) {
+    await store.del("pin", key);
+    if (e.code === "EXISTS") fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+    throw e;
+  }
   return newSession(u);
 }
 
-async function login({ last, first, pin }) {
-  last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin);
-  const u = await store.get("user", userId(last, first));
-  if (!u) fail(404, `${last} ${first} ещё не зарегистрирован(а). Проверьте написание или перейдите на вкладку «Регистрация»`);
-  if (u.lockUntil > Date.now()) fail(429, "Слишком много попыток. Попробуйте через 15 минут");
-  const ok = crypto.timingSafeEqual(Buffer.from(hashPin(pin, u.salt), "hex"), Buffer.from(u.hash, "hex"));
-  if (!ok) {
-    u.failed = (u.failed || 0) + 1;
-    if (u.failed >= 5) { u.failed = 0; u.lockUntil = Date.now() + 15 * 60 * 1000; }
-    await store.put(u);
-    fail(403, "Неверный PIN-код");
+async function login({ pin }, ip) {
+  pin = checkPin(pin);
+  await rateCheck(ip);
+  const { key, found } = await findByPin(pin);
+  if (!found.length) { await rateFail(ip); fail(403, "Неверный PIN-код"); }
+  if (found.length > 1) fail(409, "Такой PIN-код у нескольких участников. Напишите организаторам, чтобы его сменить");
+  const u = found[0];
+  if (!u.pinKey) {
+    // Старый аккаунт: добавляем PIN-код в индекс, дальше вход будет мгновенным
+    try { await store.put({ pk: "pin", sk: key, uid: u.sk }, { ifNotExists: true }); u.pinKey = key; await store.put(u); }
+    catch (e) { if (e.code !== "EXISTS") throw e; }
   }
-  if (u.failed) { u.failed = 0; await store.put(u); }
   return newSession(u);
+}
+
+/* ===== Вход по биометрии (WebAuthn, passkeys) ===== */
+// Ключ создаёт устройство (Face ID, Touch ID, отпечаток, Windows Hello); сервер хранит только открытый ключ.
+const b64u = (b) => Buffer.from(b).toString("base64url");
+const fromB64u = (s) => Buffer.from(String(s || ""), "base64url");
+const sha256 = (b) => crypto.createHash("sha256").update(b).digest();
+const CHALLENGE_TTL = 5 * 60 * 1000;
+const SITE_ORIGIN = new URL(SITE).origin;
+const allowedOrigin = (o) => o === SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o);
+
+async function newChallenge(kind, uid) {
+  const challenge = b64u(crypto.randomBytes(32));
+  await store.put({ pk: "chal", sk: challenge, kind, uid: uid || null, at: Date.now() });
+  return challenge;
+}
+// Проверка clientDataJSON и authenticatorData; одноразовый challenge удаляется
+async function checkCeremony(kind, { clientDataJSON, authenticatorData }) {
+  let cd;
+  try { cd = JSON.parse(fromB64u(clientDataJSON).toString("utf8")); } catch { fail(400, "Некорректный ответ устройства"); }
+  if (cd.type !== (kind === "reg" ? "webauthn.create" : "webauthn.get")) fail(400, "Некорректный ответ устройства");
+  const ch = await store.get("chal", String(cd.challenge));
+  if (!ch || ch.kind !== kind) fail(400, "Запрос устарел, попробуйте ещё раз");
+  await store.del("chal", ch.sk);
+  if (Date.now() - ch.at > CHALLENGE_TTL) fail(400, "Запрос устарел, попробуйте ещё раз");
+  if (!allowedOrigin(cd.origin)) fail(400, "Неизвестный адрес сайта");
+  const ad = fromB64u(authenticatorData);
+  if (ad.length < 37) fail(400, "Некорректный ответ устройства");
+  const rpId = new URL(cd.origin).hostname;
+  if (!ad.subarray(0, 32).equals(sha256(rpId))) fail(400, "Ключ создан для другого сайта");
+  const flags = ad[32];
+  if (!(flags & 0x01) || !(flags & 0x04)) fail(400, "Устройство не подтвердило личность (биометрия или код)");
+  return { ch, ad, rpId, signCount: ad.readUInt32BE(33) };
+}
+
+async function passkeyOptions(u) {
+  const creds = (await store.query("cred")).filter((c) => c.uid === u.sk);
+  return {
+    challenge: await newChallenge("reg", u.sk),
+    user: { id: b64u(sha256("user:" + u.sk).subarray(0, 16)), name: displayName(u), displayName: displayName(u) },
+    exclude: creds.map((c) => c.sk),
+  };
+}
+async function passkeyAdd(u, { id, publicKey, alg, clientDataJSON, authenticatorData }) {
+  const { ch, signCount } = await checkCeremony("reg", { clientDataJSON, authenticatorData });
+  if (ch.uid !== u.sk) fail(400, "Запрос устарел, попробуйте ещё раз");
+  if (!id || String(id).length > 1400) fail(400, "Некорректный ключ");
+  try { crypto.createPublicKey({ key: fromB64u(publicKey), format: "der", type: "spki" }); }
+  catch { fail(400, "Устройство не поддерживается: обновите браузер"); }
+  await store.put({ pk: "cred", sk: String(id), uid: u.sk, publicKey: String(publicKey), alg: Number(alg) || -7, signCount, at: Date.now() });
+  return { ok: true, id };
+}
+async function passkeyLoginOptions() {
+  return { challenge: await newChallenge("auth") };
+}
+async function passkeyLogin({ id, clientDataJSON, authenticatorData, signature }, ip) {
+  await rateCheck(ip);
+  const cred = await store.get("cred", String(id || ""));
+  if (!cred) { await rateFail(ip); fail(404, "Биометрия для этого устройства не настроена. Войдите по PIN-коду"); }
+  const { signCount } = await checkCeremony("auth", { clientDataJSON, authenticatorData });
+  const key = crypto.createPublicKey({ key: fromB64u(cred.publicKey), format: "der", type: "spki" });
+  const data = Buffer.concat([fromB64u(authenticatorData), sha256(fromB64u(clientDataJSON))]);
+  const algo = cred.alg === -8 ? null : "sha256"; // Ed25519 без хеша; ES256 и RS256 — SHA-256
+  let ok = false;
+  try { ok = crypto.verify(algo, data, key, fromB64u(signature)); } catch { ok = false; }
+  if (!ok) { await rateFail(ip); fail(403, "Не удалось подтвердить вход. Войдите по PIN-коду"); }
+  if (signCount && cred.signCount && signCount <= cred.signCount) fail(403, "Ключ устройства мог быть скопирован. Войдите по PIN-коду");
+  const u = await store.get("user", cred.uid);
+  if (!u) fail(404, "Пользователь не найден");
+  if (signCount) { cred.signCount = signCount; await store.put(cred); }
+  return newSession(u);
+}
+async function passkeyRemove(u, { id }) {
+  const c = await store.get("cred", String(id || ""));
+  if (c && c.uid === u.sk) await store.del("cred", c.sk);
+  return { ok: true };
 }
 
 /* ===== Голосование ===== */
@@ -227,11 +360,13 @@ async function dailyPush() {
 }
 
 /* ===== Маршрутизация ===== */
-async function route(req) {
+async function route(req, ip) {
   const a = req.action;
   if (a === "config") return { vapidPublicKey: (await getVapid()).publicKey, resultsAt: RESULTS_AT, now: now().getTime() };
-  if (a === "register") return register(req);
-  if (a === "login") return login(req);
+  if (a === "register") return register(req, ip);
+  if (a === "login") return login(req, ip);
+  if (a === "passkey.loginOptions") return passkeyLoginOptions();
+  if (a === "passkey.login") return passkeyLogin(req, ip);
   const u = await auth(req.token);
   switch (a) {
     case "me": return { user: publicUser(u) };
@@ -251,6 +386,9 @@ async function route(req) {
     case "chat.send": return chatSend(u, req);
     case "push.subscribe": return pushSubscribe(u, req);
     case "push.unsubscribe": return pushUnsubscribe(u, req);
+    case "passkey.options": return passkeyOptions(u);
+    case "passkey.add": return passkeyAdd(u, req);
+    case "passkey.remove": return passkeyRemove(u, req);
     default: fail(400, "Неизвестное действие");
   }
 }
@@ -275,7 +413,8 @@ module.exports.handler = async (event) => {
   try {
     let body = event.body || "{}";
     if (event.isBase64Encoded) body = Buffer.from(body, "base64").toString("utf8");
-    const res = await route(JSON.parse(body));
+    const ip = event.requestContext?.identity?.sourceIp || event.headers?.["X-Real-Ip"] || "unknown";
+    const res = await route(JSON.parse(body), String(ip));
     return { statusCode: 200, headers: HEADERS, body: JSON.stringify(res) };
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);

@@ -246,6 +246,10 @@ body.locked { overflow: hidden; }
 #authForm label { display: grid; gap: 6px; font-weight: 600; font-size: .92rem; }
 .reg-only { display: none !important; }
 .auth.is-register .reg-only { display: grid !important; }
+.auth.is-register .login-only { display: none !important; }
+.bio-btn { background: var(--gold); color: #1d1600; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .85rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 input, select, textarea {
   font: inherit; color: var(--fg); background: rgba(255, 255, 255, .07); border: 1px solid var(--line);
   border-radius: 12px; padding: 12px; width: 100%;

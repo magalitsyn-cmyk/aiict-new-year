@@ -13,7 +13,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/api") {
     let body = ""; for await (const c of req) body += c;
-    const r = await handler({ httpMethod: req.method, body, isBase64Encoded: false });
+    const r = await handler({ httpMethod: req.method, body, isBase64Encoded: false, requestContext: { identity: { sourceIp: req.socket.remoteAddress } } });
     res.writeHead(r.statusCode, r.headers); return res.end(r.body);
   }
   if (url.pathname === "/config.js") { res.writeHead(200, { "Content-Type": TYPES[".js"] }); return res.end('window.AIICT_API = "/api";'); }

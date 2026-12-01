@@ -120,7 +120,7 @@
         <div class="avatar" id="profAvatar"></div>
         <div>
           <h2 class="view-title" id="profName"></h2>
-          <p class="muted">С другого телефона или компьютера входите по фамилии, имени и своему PIN-коду.</p>
+          <p class="muted">На другом телефоне или компьютере достаточно ввести свой PIN-код.</p>
         </div>
       </section>
       <section class="panel">
@@ -133,6 +133,16 @@
         </div>
         <p class="muted small">Каждый рабочий день в 9:00 по Москве приходит напоминание о событии дня.
           На iPhone уведомления работают, только если приложение установлено на экран «Домой» (iOS 16.4 и новее).</p>
+      </section>
+      <section class="panel" id="bioPanel" hidden>
+        <h2>Вход по биометрии</h2>
+        <p id="bioStatus" class="muted"></p>
+        <div class="row">
+          <button class="btn" id="bioOn">🔐 Включить</button>
+          <button class="btn secondary" id="bioOff" hidden>Отключить на этом устройстве</button>
+        </div>
+        <p class="muted small">Face ID, Touch ID, отпечаток пальца или Windows Hello — вместо PIN-кода.
+          Отпечаток или лицо не покидают устройство: сайт получает только подтверждение.</p>
       </section>
       <button class="ghost danger" id="logoutBtn">Выйти</button>
     </div>
@@ -167,17 +177,19 @@
       </div>
       <form id="authForm" novalidate>
         <p class="muted small" id="authHint"></p>
-        <label>Фамилия
-          <input name="last" autocomplete="family-name" maxlength="40" required placeholder="Например, Иванова">
+        <button type="button" class="btn wide bio-btn login-only" id="bioLogin" hidden>🔐 Войти по биометрии</button>
+        <p class="or login-only" id="bioOr" hidden>или PIN-код</p>
+        <label class="reg-only">Фамилия
+          <input name="last" autocomplete="family-name" maxlength="40" placeholder="Например, Иванова">
         </label>
-        <label>Имя
-          <input name="first" autocomplete="given-name" maxlength="40" required placeholder="Например, Мария">
+        <label class="reg-only">Имя
+          <input name="first" autocomplete="given-name" maxlength="40" placeholder="Например, Мария">
         </label>
-        <label>PIN-код <span class="muted">(4–6 цифр)</span>
-          <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" required>
+        <label><span>PIN-код <span class="muted" id="pinNote"></span></span>
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" required>
         </label>
         <label class="reg-only">Повторите PIN-код
-          <input name="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+          <input name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
         </label>
         <p class="error" id="authError" role="alert"></p>
         <button class="btn wide" id="authSubmit">Войти</button>
