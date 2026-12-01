@@ -325,34 +325,57 @@ async function letterDelete(u) {
 const YM_HOST = /^(?:www\.)?music\.yandex\.(?:ru|com|by|kz|uz)$/;
 function parseYandexMusic(raw) {
   let url;
-  try { url = new URL(String(raw || "").trim()); } catch { fail(400, "Вставьте ссылку на трек в Яндекс Музыке"); }
+  try { url = new URL(String(raw || "").trim()); } catch { fail(400, "Вставьте ссылку на песню в Яндекс Музыке"); }
   if (!/^https?:$/.test(url.protocol) || !YM_HOST.test(url.hostname)) fail(400, "Нужна ссылка на music.yandex.ru");
   const p = url.pathname.replace(/\/+$/, "");
   let m;
-  if ((m = p.match(/^\/album\/(\d+)\/track\/(\d+)$/))) return { kind: "track", album: m[1], track: m[2] };
-  if ((m = p.match(/^\/track\/(\d+)$/))) return { kind: "track", album: null, track: m[1] };
-  fail(400, "Это не ссылка на трек. В Яндекс Музыке откройте песню → «Поделиться» → «Скопировать ссылку»");
+  if ((m = p.match(/^\/album\/(\d+)\/track\/(\d+)$/))) return { album: m[1], track: m[2] };
+  if ((m = p.match(/^\/track\/(\d+)$/))) return { album: null, track: m[1] };
+  // Ссылка со страницы сингла или альбома — песню найдём внутри альбома
+  if ((m = p.match(/^\/album\/(\d+)$/))) return { album: m[1], track: null };
+  fail(400, "Это не ссылка на песню. В Яндекс Музыке откройте песню → «Поделиться» → «Скопировать ссылку»");
 }
-// Название трека из API Яндекс Музыки (функция работает в России; из-за рубежа API закрыт)
+
+// Данные из API Яндекс Музыки (функция работает в России; из-за рубежа API закрыт)
 const YM_API = process.env.YM_API || "https://api.music.yandex.net";
-async function ymTrackInfo(track) {
+async function ymGet(path) {
   try {
-    const r = await fetch(`${YM_API}/tracks/${encodeURIComponent(track)}`, {
-      headers: { "Accept-Language": "ru", "User-Agent": "aiict-advent" }, signal: AbortSignal.timeout(5000),
-    });
-    if (!r.ok) { console.warn("ym lookup", track, r.status); return null; }
-    const t = (await r.json())?.result?.[0];
-    if (!t?.title) return null;
-    const artists = (t.artists || []).map((a) => a?.name).filter(Boolean).join(", ");
-    const name = t.version ? `${t.title} (${t.version})` : t.title;
-    return { title: (artists ? `${artists} — ${name}` : name).slice(0, 120), album: t.albums?.[0]?.id ? String(t.albums[0].id) : null };
-  } catch (e) { console.warn("ym lookup", track, e.message); return null; }
+    const r = await fetch(YM_API + path, { headers: { "Accept-Language": "ru", "User-Agent": "aiict-advent" }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) { console.warn("ym", path, r.status); return null; }
+    return (await r.json())?.result ?? null;
+  } catch (e) { console.warn("ym", path, e.message); return null; }
 }
-async function songLookup({ url }) {
+const trackTitle = (t) => {
+  const artists = (t.artists || []).map((a) => a?.name).filter(Boolean).join(", ");
+  const name = t.version ? `${t.title} (${t.version})` : t.title;
+  return (artists ? `${artists} — ${name}` : name).slice(0, 120);
+};
+const norm = (x) => String(x || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+
+// Ссылка (+ название, если вписано) → { album, track, title }. title — из Яндекс Музыки, если удалось узнать.
+async function resolveSong(url, typed) {
   const s = parseYandexMusic(url);
-  const info = await ymTrackInfo(s.track);
-  if (!info) fail(404, "Не удалось узнать название. Впишите его вручную");
-  return { title: info.title, album: s.album || info.album, track: s.track };
+  if (s.track) {
+    if (typed && s.album) return { ...s, title: null }; // всё известно, API не нужен
+    const t = (await ymGet(`/tracks/${s.track}`))?.[0];
+    return { album: s.album || (t?.albums?.[0]?.id ? String(t.albums[0].id) : null), track: s.track, title: t?.title ? trackTitle(t) : null };
+  }
+  const a = await ymGet(`/albums/${s.album}/with-tracks`);
+  const tracks = (a?.volumes || []).flat().filter((t) => t?.id && t.title);
+  if (!tracks.length) fail(400, "Это ссылка на альбом, а песню в нём найти не удалось. Откройте саму песню → «⋯» → «Поделиться» → «Скопировать ссылку»");
+  let t = tracks.length === 1 ? tracks[0] : null;
+  if (!t && typed) {
+    const q = norm(typed);
+    t = tracks.find((x) => norm(x.title) === q) || tracks.find((x) => q.includes(norm(x.title)) || norm(x.title).includes(q));
+  }
+  if (!t) fail(400, `Это ссылка на альбом «${a.title}» (${tracks.length} песен). Впишите название нужной песни или скопируйте ссылку на саму песню`);
+  return { album: s.album, track: String(t.id), title: trackTitle(t) };
+}
+
+async function songLookup({ url, title }) {
+  const r = await resolveSong(url, String(title || "").trim());
+  if (!r.title) fail(404, "Не удалось узнать название. Впишите его вручную");
+  return r;
 }
 
 const ymLink = (s) => `https://music.yandex.ru${s.album ? `/album/${s.album}` : ""}/track/${s.track}`;
@@ -365,12 +388,10 @@ async function songList(u) {
   return { songs, my: songs.find((s) => s.mine) || null };
 }
 async function songSet(u, { url, title }) {
-  const s = parseYandexMusic(url);
   let t = String(title || "").trim().replace(/\s+/g, " ");
-  // Название не указано или в ссылке нет альбома (нужен для плеера) — спрашиваем Яндекс Музыку
-  const info = !t || !s.album ? await ymTrackInfo(s.track) : null;
-  if (!t) t = info?.title || "";
-  if (!s.album && info?.album) s.album = info.album;
+  const r = await resolveSong(url, t);
+  if (!t) t = r.title || "";
+  const s = { album: r.album, track: r.track };
   if (t.length < 2) fail(400, "Не удалось узнать название. Впишите исполнителя и название вручную");
   if (t.length > 120) fail(400, "Название длиннее 120 символов");
   const old = await store.get("song", u.sk);

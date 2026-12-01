@@ -96,6 +96,10 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   const realFetch = global.fetch;
   global.fetch = async (u) => {
     const id = String(u).match(/\/tracks\/(\d+)$/)?.[1];
+    const al = String(u).match(/\/albums\/(\d+)\/with-tracks$/)?.[1];
+    const tr = (id, title) => ({ id, title, artists: [{ name: "Дед Мороз" }], albums: [{ id: Number(al) }] });
+    if (al === "13049093") return { ok: true, json: async () => ({ result: { title: "Новый год", volumes: [[tr(9001, "Новый год")]] } }) };
+    if (al === "500") return { ok: true, json: async () => ({ result: { title: "Сборник", volumes: [[tr(1, "Ёлочка"), tr(2, "Снежинка")], [tr(3, "Новый год")]] } }) };
     if (id === "777") return { ok: true, json: async () => ({ result: [{ id: 777, title: "Last Christmas", version: "Remastered", artists: [{ name: "Wham!" }], albums: [{ id: 4242 }] }] }) };
     return { ok: false, status: 404, json: async () => ({}) };
   };
@@ -105,6 +109,15 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/track/777" });
   assert.equal(r.my.title, "Wham! — Last Christmas (Remastered)", "название подтянулось"); assert.equal(r.my.album, "4242", "альбом подтянулся");
   r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/track/1" }); assert.equal(r.status, 400, "без названия и без ответа API");
+  // Ссылка на альбом-сингл и на сборник
+  r = await call("song.lookup", { token: oleg, url: "https://music.yandex.ru/album/13049093?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.track, "9001"); assert.equal(r.title, "Дед Мороз — Новый год");
+  r = await call("song.set", { token: oleg, title: "Мой Новый год", url: "https://music.yandex.ru/album/13049093?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.my.url, "https://music.yandex.ru/album/13049093/track/9001"); assert.equal(r.my.title, "Мой Новый год", "своё название сохраняется");
+  r = await call("song.set", { token: oleg, url: "https://music.yandex.ru/album/500" }); assert.equal(r.status, 400, "сборник без названия");
+  assert.ok(r.error.includes("Сборник"));
+  r = await call("song.set", { token: oleg, title: "снежинка", url: "https://music.yandex.ru/album/500" }); assert.equal(r.my.track, "2", "песня по названию");
+  r = await call("song.set", { token: oleg, title: "Метель", url: "https://music.yandex.ru/album/404" }); assert.equal(r.status, 400, "альбом не найден");
   await call("song.delete", { token: oleg });
   global.fetch = realFetch;
   r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://youtube.com/watch?v=1" }); assert.equal(r.status, 400, "только Яндекс Музыка");

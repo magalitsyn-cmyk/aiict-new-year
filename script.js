@@ -501,7 +501,7 @@ function renderPlaylist(msg = "", isErr = false) {
     <form class="panel song-form" id="songForm">
       <b>${my ? "Ваша песня в плейлисте ✓" : "Добавьте свою песню"}</b>
       <label>Исполнитель и название
-      <label>Ссылка на трек в Яндекс Музыке
+      <label>Ссылка на песню в Яндекс Музыке
         <input id="songUrl" type="url" inputmode="url" required placeholder="https://music.yandex.ru/album/…/track/…" value="${esc(my?.url || "")}">
       </label>
       <label>Исполнитель и название <span class="muted small" id="songLookup">подставится по ссылке</span>
@@ -552,16 +552,16 @@ function renderPlaylist(msg = "", isErr = false) {
   let autoTitle = null, lookupTimer = null, lookupSeq = 0;
   const lookup = async () => {
     const url = $("#songUrl").value.trim(), hint = $("#songLookup"), ti = $("#songTitle");
-    if (!/music\.yandex\.[a-z]+\/.*track\/\d+/.test(url)) { hint.textContent = "подставится по ссылке"; return; }
+    if (!/music\.yandex\.[a-z]+\/(.*track|album)\/\d+/.test(url)) { hint.textContent = "подставится по ссылке"; return; }
     if (ti.value.trim() && ti.value !== autoTitle && url === my?.url) return;
     const seq = ++lookupSeq;
     hint.textContent = "ищем название…";
     try {
-      const r = await api("song.lookup", { url });
+      const r = await api("song.lookup", { url, title: ti.value === autoTitle ? "" : ti.value });
       if (seq !== lookupSeq) return;
       if (!ti.value.trim() || ti.value === autoTitle || ti.value === my?.title) { ti.value = r.title; autoTitle = r.title; }
       hint.textContent = "✓ найдено в Яндекс Музыке";
-    } catch (x) { if (seq === lookupSeq) hint.textContent = x.status === 404 ? "не нашли — впишите вручную" : x.message; }
+    } catch (x) { if (seq === lookupSeq) hint.textContent = x.status === 404 ? "не нашли — впишите вручную" : x.message.replace(/^Это ссылка на альбом/, "альбом"); }
   };
   $("#songUrl").addEventListener("input", () => { clearTimeout(lookupTimer); lookupTimer = setTimeout(lookup, 400); });
   $("#songForm").addEventListener("submit", async (e) => {
