@@ -29,6 +29,7 @@
     </div>
     <nav class="topnav" aria-label="Разделы">
       <a href="#calendar" data-view="calendar">🗓️ Календарь</a>
+      <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
@@ -72,6 +73,18 @@
       <main class="calendar" id="calendar" aria-label="Календарь декабря"></main>
     </div>
     <footer>Центр «Искусственный интеллект и цифровые технологии» · Декабрь 2026</footer>
+  </div>
+
+  <!-- Новогодний плейлист -->
+  <div class="view" id="view-playlist" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">🎶 Новогодний плейлист</h2>
+        <p>Каждый добавляет одну любимую новогоднюю песню из <b>Яндекс Музыки</b>, и плейлист весь декабрь играет в кабинете.</p>
+        <p class="muted small">Как взять ссылку: откройте песню в Яндекс Музыке → «Поделиться» → «Скопировать ссылку».</p>
+      </section>
+      <div id="playlistBody"></div>
+    </div>
   </div>
 
   <!-- Тайное голосование -->
@@ -188,6 +201,7 @@
 
   <nav class="tabbar" aria-label="Разделы">
     <a href="#calendar" data-view="calendar"><span>🗓️</span>Календарь</a>
+    <a href="#playlist" data-view="playlist" data-api><span>🎶</span>Плейлист</a>
     <a href="#vote" data-view="vote" data-api><span>🗳️</span>Выборы</a>
     <a href="#mail" data-view="mail" data-api><span>✉️</span>Ящик</a>
     <a href="#chat" data-view="chat" data-api><span>💬<i class="badge" hidden></i></span>Чат</a>

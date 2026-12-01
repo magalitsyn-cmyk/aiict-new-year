@@ -320,6 +320,42 @@ async function letterDelete(u) {
   return letterGet(u);
 }
 
+/* ===== Новогодний плейлист (Яндекс Музыка) ===== */
+// Одна песня на человека; ссылку можно заменить или удалить. Список видят все.
+const YM_HOST = /^(?:www\.)?music\.yandex\.(?:ru|com|by|kz|uz)$/;
+function parseYandexMusic(raw) {
+  let url;
+  try { url = new URL(String(raw || "").trim()); } catch { fail(400, "Вставьте ссылку на трек в Яндекс Музыке"); }
+  if (!/^https?:$/.test(url.protocol) || !YM_HOST.test(url.hostname)) fail(400, "Нужна ссылка на music.yandex.ru");
+  const p = url.pathname.replace(/\/+$/, "");
+  let m;
+  if ((m = p.match(/^\/album\/(\d+)\/track\/(\d+)$/))) return { kind: "track", album: m[1], track: m[2] };
+  if ((m = p.match(/^\/track\/(\d+)$/))) return { kind: "track", album: null, track: m[1] };
+  fail(400, "Это не ссылка на трек. В Яндекс Музыке откройте песню → «Поделиться» → «Скопировать ссылку»");
+}
+const ymLink = (s) => `https://music.yandex.ru${s.album ? `/album/${s.album}` : ""}/track/${s.track}`;
+
+async function songList(u) {
+  const all = await store.query("song");
+  const songs = all.sort((a, b) => a.at - b.at).map((s) => ({
+    uid: s.sk, name: s.name, title: s.title, album: s.album, track: s.track, url: ymLink(s), at: s.at, mine: s.sk === u.sk,
+  }));
+  return { songs, my: songs.find((s) => s.mine) || null };
+}
+async function songSet(u, { url, title }) {
+  const t = String(title || "").trim().replace(/\s+/g, " ");
+  if (t.length < 2) fail(400, "Укажите исполнителя и название песни");
+  if (t.length > 120) fail(400, "Название длиннее 120 символов");
+  const s = parseYandexMusic(url);
+  const old = await store.get("song", u.sk);
+  await store.put({ pk: "song", sk: u.sk, name: displayName(u), title: t, album: s.album, track: s.track, at: old?.at || Date.now() });
+  return songList(u);
+}
+async function songDelete(u) {
+  await store.del("song", u.sk);
+  return songList(u);
+}
+
 /* ===== Чат ===== */
 async function chatList(u, { after }) {
   if (after) return { messages: (await store.query("chat", { after: String(after), limit: 200 })).map(msgOut) };
@@ -432,13 +468,13 @@ async function adminResetPin(admin, { id }) {
   console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
   return { pin, name: displayName(u) };
 }
-// Удаление учётной записи вместе с голосом, письмом, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
   const [subs, creds] = await Promise.all([store.query("sub"), store.query("cred")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("song", u.sk),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
@@ -473,6 +509,9 @@ async function route(req, ip) {
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u);
+    case "song.list": return songList(u);
+    case "song.set": return songSet(u, req);
+    case "song.delete": return songDelete(u);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "push.subscribe": return pushSubscribe(u, req);

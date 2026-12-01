@@ -92,9 +92,22 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   await call("letter.set", { token: maria, text: "Мира и добра всем" });
   r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
 
+  // Плейлист
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://youtube.com/watch?v=1" }); assert.equal(r.status, 400, "только Яндекс Музыка");
+  r = await call("song.set", { token: ivan, title: "Jingle Bells", url: "https://music.yandex.ru/artist/123" }); assert.equal(r.status, 400, "не трек");
+  r = await call("song.set", { token: ivan, title: "", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.status, 400, "без названия");
+  r = await call("song.set", { token: ivan, title: "Frank Sinatra — Jingle Bells", url: "https://music.yandex.ru/album/4058886/track/33311009?utm_source=web&utm_medium=copy_link" });
+  assert.equal(r.songs.length, 1); assert.equal(r.my.album, "4058886"); assert.equal(r.my.url, "https://music.yandex.ru/album/4058886/track/33311009");
+  r = await call("song.set", { token: maria, title: "Дискотека Авария — Новогодняя", url: "https://music.yandex.com/track/555/" });
+  assert.equal(r.songs.length, 2); assert.equal(r.my.album, null); assert.equal(r.songs[0].mine, false);
+  r = await call("song.set", { token: ivan, title: "Mariah Carey — All I Want for Christmas Is You", url: "https://music.yandex.ru/album/1/track/2" });
+  assert.equal(r.songs.length, 2, "одна песня на человека"); assert.equal(r.songs[0].name, "Иванов Иван", "порядок добавления сохраняется");
+  r = await call("song.list", { token: oleg }); assert.equal(r.songs.length, 2); assert.equal(r.my, null);
+  r = await call("song.delete", { token: maria }); assert.equal(r.songs.length, 1);
+
   // Чат
   await call("chat.send", { token: ivan, text: "Привет всем!" });
-  await new Promise((ok) => setTimeout(ok, 5)); // сообщения в одну миллисекунду упорядочены случайно
+  await new Promise((r) => setTimeout(r, 5)); // разные миллисекунды — порядок сообщений однозначен
   await call("chat.send", { token: maria, text: "Привет, Иван!" });
   r = await call("chat.list", { token: oleg }); assert.equal(r.messages.length, 2); assert.equal(r.messages[1].name, "Петрова Мария");
   r = await call("chat.list", { token: oleg, after: r.messages[0].id }); assert.equal(r.messages.length, 1);
@@ -133,9 +146,12 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("admin.delete", { token: admin, id: "галицын|максим" }); assert.equal(r.status, 400, "себя нельзя");
   const tmpUser = (await ac("register", { last: "Временный", first: "Тест", pin: "909090" })).token;
   await ac("letter.set", { token: tmpUser, text: "удалить меня" });
+  const songs0 = (await call("song.list", { token: ivan })).songs.length;
+  r = await ac("song.set", { token: tmpUser, title: "Тест — Песня", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.songs.length, songs0 + 1);
   r = await ac("admin.delete", { token: admin, id: "временный|тест" }); assert.equal(r.ok, true);
   r = await ac("me", { token: tmpUser }); assert.equal(r.status, 401);
   r = await ac("letter.get", { token: ivan }); assert.equal(r.count, 2, "письмо удалённого убрано");
+  r = await ac("song.list", { token: ivan }); assert.equal(r.songs.length, songs0, "песня удалённого убрана");
   r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
