@@ -31,8 +31,9 @@ const DAYS = [
     text: "В обед каждый вырезает свою снежинку и клеит её на окно.",
     prep: "Бумага и ножницы" },
   { d: 8, w: 1, emoji: "👶", title: "«Угадай, кто это»",
-    text: "Каждый присылает своё детское фото с новогоднего утренника, все угадывают.",
-    prep: "Прислать организатору детское фото с утренника" },
+    text: "Каждый загружает в приложение своё детское фото с новогоднего утренника, все угадывают. Приложение само проверяет ответы и ведёт рейтинг знатоков.",
+    prep: "Загрузить в игру своё детское фото — можно уже сейчас",
+    link: { href: "kids.html", text: "👶 Играть: загрузить фото и угадывать" } },
   { d: 9, w: 1, emoji: "🏰", img: [DM], title: "Викторина «Вотчина Деда Мороза»",
     text: "За обедом смотрим короткую видеоэкскурсию по Великому Устюгу, а потом устраиваем викторину о Деде Морозе и Снегурочке: откуда они родом, как их встречают в разных городах и какие у них традиции.",
     prep: "Видеоэкскурсия и 10 вопросов для викторины" },
@@ -120,6 +121,7 @@ const ALT = { [DM]: "Дед Мороз", [SN]: "Снегурочка" };
 const iconHtml = (day, cls) => day.img
   ? `<span class="${cls} chars">${day.img.map((src) => `<img src="${src}" alt="${ALT[src]}">`).join("")}</span>`
   : `<span class="${cls}">${day.emoji}</span>`;
+const linkHtml = (day) => day.link ? `<a class="game-link" href="${day.link.href}">${esc(day.link.text)}</a>` : "";
 const sameDay = (a, b) => a.getTime() === b.getTime();
 const stateOf = (day) => {
   const t = dateOf(day);
@@ -142,6 +144,7 @@ function renderToday() {
       <h3>${esc(today.title)}</h3>
       <p>${esc(today.text)}</p>
       ${today.list ? `<ul>${today.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
+      ${linkHtml(today)}
       <button class="ghost" data-open="${today.d}">Подробнее</button>`;
   } else if (TODAY < dateOf(DAYS[0])) {
     html += `<p class="label">Скоро старт</p><div class="big-emoji">🎄</div>
@@ -156,7 +159,8 @@ function renderToday() {
 
   if (next) {
     html += `<div class="next">Дальше: <b>${fmt(next)}</b> — ${next.emoji} ${esc(next.title)}
-      ${next.prep ? `<br><span class="muted">Подготовить: ${esc(next.prep)}</span>` : ""}</div>`;
+      ${next.prep ? `<br><span class="muted">Подготовить: ${esc(next.prep)}</span>` : ""}</div>
+      ${linkHtml(next)}`;
   }
   el.innerHTML = html;
 }
@@ -197,6 +201,7 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
+    ${linkHtml(day)}
     <div class="actions">
       <button class="btn ${isJoined ? "joined" : ""}" data-join="${day.d}">${isJoined ? "✓ Я участвую" : "Буду участвовать"}</button>
       <button class="btn secondary" data-ics="${day.d}">📅 В календарь</button>

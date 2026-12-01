@@ -1,0 +1,9 @@
+{
+  "name": "aiict-kids-game",
+  "private": true,
+  "description": "Бэкенд игры «Угадай, кто это» для Yandex Cloud Functions",
+  "main": "index.js",
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.645.0"
+  }
+}

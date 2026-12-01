@@ -16,6 +16,14 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.YC_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
   AWS_DEFAULT_REGION: ru-central1
+  # Игра «Угадай, кто это»: приватный бакет для фото и облачная функция
+  DATA_BUCKET: ${{ vars.YC_DATA_BUCKET || format('{0}-data', vars.YC_BUCKET || 'aiict-new-year') }}
+  FUNCTION_NAME: ${{ vars.YC_FUNCTION_NAME || 'aiict-kids-game' }}
+  FUNCTION_RUNTIME: ${{ vars.YC_FUNCTION_RUNTIME || 'nodejs22' }}
+  GUESS_FROM: ${{ vars.KIDS_GUESS_FROM || '2026-12-08T00:00:00+03:00' }}
+  REVEAL_AT: ${{ vars.KIDS_REVEAL_AT || '2026-12-08T18:00:00+03:00' }}
+  YC_SA_KEY: ${{ secrets.YC_SA_KEY }}
+  YC_FOLDER_ID: ${{ secrets.YC_FOLDER_ID }}
 
 jobs:
   deploy:
@@ -41,14 +49,53 @@ jobs:
       - name: Проверка доступа к бакету
         run: aws s3 ls "s3://$BUCKET" --endpoint-url "$ENDPOINT"
 
+      - name: Бакет для фото игры
+        run: |
+          # Отдельный приватный бакет: в публичном бакете сайта ответы можно было бы подсмотреть
+          aws s3api head-bucket --bucket "$DATA_BUCKET" --endpoint-url "$ENDPOINT" 2>/dev/null \
+            || aws s3 mb "s3://$DATA_BUCKET" --endpoint-url "$ENDPOINT"
+
+      - name: Облачная функция игры
+        run: |
+          if [ -z "$YC_SA_KEY" ] || [ -z "$YC_FOLDER_ID" ]; then
+            echo "::warning::Не заданы секреты YC_SA_KEY и YC_FOLDER_ID — игра «Угадай, кто это» не будет подключена"
+            echo 'window.KIDS_API = "";' > config.gen.js
+            exit 0
+          fi
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n
+          export PATH="$HOME/yc/bin:$PATH"
+          printf %s "$YC_SA_KEY" > sa-key.json
+          yc config set service-account-key sa-key.json
+          yc config set folder-id "$(printf %s "$YC_FOLDER_ID" | tr -d '[:space:]')"
+          rm sa-key.json
+
+          yc serverless function get --name "$FUNCTION_NAME" >/dev/null 2>&1 \
+            || yc serverless function create --name "$FUNCTION_NAME" --description "Игра «Угадай, кто это»"
+          yc serverless function allow-unauthenticated-invoke --name "$FUNCTION_NAME"
+
+          (cd api && zip -q ../function.zip index.js game.js storage-s3.js package.json package-lock.json)
+          yc serverless function version create \
+            --function-name "$FUNCTION_NAME" --runtime "$FUNCTION_RUNTIME" --entrypoint index.handler \
+            --memory 256m --execution-timeout 15s --source-path function.zip \
+            --environment "DATA_BUCKET=$DATA_BUCKET,S3_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY,GUESS_FROM=$GUESS_FROM,REVEAL_AT=$REVEAL_AT"
+
+          FN_ID=$(yc serverless function get --name "$FUNCTION_NAME" --format json | jq -r .id)
+          API="https://functions.yandexcloud.net/$FN_ID"
+          echo "API игры: $API"
+          echo "window.KIDS_API = \"$API\";" > config.gen.js
+          code=$(curl -s -o state.json -w '%{http_code}' -X POST -H 'Content-Type: text/plain' -d '{"a":"state"}' "$API" || true)
+          echo "Проверка API: HTTP $code"; head -c 300 state.json; echo
+          [ "$code" = "200" ] || { echo "::error::API игры не отвечает"; exit 1; }
+
       - name: Загрузка сайта
         run: |
           mkdir -p dist
-          cp -r index.html style.css script.js sw.js manifest.webmanifest icons img dist/
+          cp -r index.html kids.html style.css script.js kids.js sw.js manifest.webmanifest icons img dist/
+          cp config.gen.js dist/config.js
           aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete \
             --cache-control "public, max-age=300"
           # Страница и service worker — без кэша, чтобы обновления приходили сразу
-          for f in index.html sw.js; do
+          for f in index.html kids.html sw.js config.js; do
             aws s3 cp "dist/$f" "s3://$BUCKET/$f" --endpoint-url "$ENDPOINT" --cache-control "no-cache"
           done
           aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" --endpoint-url "$ENDPOINT" \
