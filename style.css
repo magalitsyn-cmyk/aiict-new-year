@@ -297,6 +297,9 @@ select option { background: var(--bg-2); color: var(--fg); }
 .s-meta a { color: var(--accent); overflow-wrap: anywhere; }
 .s-play { width: 42px; height: 42px; border: 0; border-radius: 50%; background: var(--tangerine); color: #2a1500; font-size: 1rem; }
 .song.playing .s-play { background: var(--gold); }
+.s-actions { display: flex; gap: 6px; align-items: center; }
+.s-del { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--muted); font-size: .85rem; }
+.s-del:hover { color: var(--fg); background: var(--card-hover); }
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 18px 0 10px; flex-wrap: wrap; }
 .list-head h2 { margin: 0; }
 .list-head .ghost { width: auto; padding: 6px 12px; font-size: .85rem; }
