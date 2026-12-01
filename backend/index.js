@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const webpush = require("web-push");
 const D = require("./data.js");
 const store = require("./store.js");
+const { santaReply } = require("./santa.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -296,22 +297,26 @@ async function letterGet(u) {
   const [mine, all] = await Promise.all([store.get("letter", u.sk), store.query("letter")]);
   const res = {
     open: lettersOpen(), opensAt: LETTERS_AT, count: all.length,
-    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at } : null,
+    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at, reply: replyTo(mine) } : null,
   };
   if (res.open) {
     // Случайный, но стабильный порядок — авторов нельзя угадать по времени отправки
     const key = (l) => crypto.createHash("sha256").update("order:" + l.sk).digest("hex");
     res.letters = all.sort((a, b) => (key(a) < key(b) ? -1 : 1))
-      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk }));
+      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk, reply: replyTo(l) }));
   }
   return res;
 }
+// Шуточный ответ Деда Мороза: автор видит его сразу, остальные — когда ящик откроется.
+// По имени обращаемся только в подписанных письмах, чтобы ответ не раскрыл анонимного автора.
+const replyTo = (l) => santaReply(l.text, {
+  name: l.signed ? l.first || String(l.name || "").split(" ").pop() : null, year: D.YEAR });
 async function letterSet(u, { text, signed }) {
   if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
   const t = String(text || "").trim();
   if (t.length < 3) fail(400, "Напишите хотя бы пару слов");
   if (t.length > 2000) fail(400, "Письмо длиннее 2000 символов");
-  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), at: Date.now() });
+  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), first: u.first, at: Date.now() });
   return letterGet(u);
 }
 async function letterDelete(u) {

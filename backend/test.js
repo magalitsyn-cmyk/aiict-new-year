@@ -89,6 +89,11 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("letter.set", { token: ivan, text: "Хочу больше снега", signed: false });
   assert.equal(r.count, 1); assert.equal(r.letters, undefined, "письма скрыты до финала");
   r = await call("letter.set", { token: ivan, text: "Хочу больше снега и GPU", signed: true }); assert.equal(r.count, 1);
+  assert.ok(r.my.reply.includes("Иван") && r.my.reply.includes("Дед Мороз"), "Дед Мороз сразу отвечает по имени");
+  assert.equal((await call("letter.get", { token: ivan })).my.reply, r.my.reply, "ответ стабильный");
+  r = await call("letter.set", { token: oleg, text: "Хочу отпуск", signed: false });
+  assert.ok(!r.my.reply.includes("Олег"), "анонимному письму — без имени"); assert.ok(/отпуск|отдых/i.test(r.my.reply), "ответ по теме");
+  await call("letter.delete", { token: oleg });
   await call("letter.set", { token: maria, text: "Мира и добра всем" });
   r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
 
@@ -266,6 +271,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   assert.equal(r.open, true); assert.equal(r.letters.length, 2);
   assert.ok(r.letters.some((l) => l.from === "Иванов Иван" && l.text.includes("GPU")));
   assert.ok(r.letters.some((l) => l.from === null && l.text.includes("Мира")), "анонимное письмо без имени");
+  assert.ok(r.letters.every((l) => l.reply), "у каждого письма есть ответ Деда Мороза");
   r = await call("letter.set", { token: oleg, text: "Поздно" }); assert.equal(r.status, 403);
 
   console.log("Все проверки API пройдены");
