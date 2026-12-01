@@ -65,7 +65,11 @@ async function writeReply({ text, name }) {
   });
   if (r.status === 429) throw new RateLimit(r.headers.get("retry-after") || "");
   if (!r.ok) throw new Error(`GitHub Models: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
-  let out = String((await r.json()).choices?.[0]?.message?.content || "").trim();
+  const raw = await r.text();
+  let data;
+  try { data = JSON.parse(raw); }
+  catch { throw new Error(`GitHub Models вернул не JSON: HTTP ${r.status}, ${r.headers.get("content-type")}, ${r.url}: ${raw.slice(0, 200)}`); }
+  let out = String(data.choices?.[0]?.message?.content || "").trim();
   out = out.replace(/\*\*|__|^#+\s*/gm, "").replace(/\n{3,}/g, "\n\n").slice(0, 1500).trim();
   if (out.length < 20) throw new Error("Пустой ответ модели");
   if (!/Дед Мороз/.test(out.slice(-80))) out += "\n\nТвой Дед Мороз 🎅";
@@ -74,6 +78,13 @@ async function writeReply({ text, name }) {
 
 // Проверка без сайта: ответ на тестовое письмо печатается в лог
 if (TEST_LETTER.trim()) {
+  // Диагностика: какие модели доступны в каталоге GitHub Models
+  try {
+    const c = await fetch("https://models.github.ai/catalog/models", { headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: "application/vnd.github+json" } });
+    const t = await c.text();
+    let ids; try { ids = JSON.parse(t).map((m) => m.id); } catch { ids = null; }
+    console.log(ids ? `Каталог GitHub Models (${ids.length}): ${ids.join(", ")}` : `Каталог: HTTP ${c.status} ${t.slice(0, 200)}`);
+  } catch (e) { console.log(`Каталог недоступен: ${e.message}`); }
   console.log(`Модель: ${SANTA_MODEL}\n--- Тестовое письмо ---\n${TEST_LETTER}\n--- Ответ Деда Мороза ---`);
   try { console.log(await writeReply({ text: TEST_LETTER.trim(), name: null })); }
   catch (e) { die(e instanceof RateLimit ? "Лимит GitHub Models исчерпан" : e.message); }
