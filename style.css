@@ -325,6 +325,24 @@ select option { background: var(--bg-2); color: var(--fg); }
 .profile { display: flex; gap: 16px; align-items: center; }
 .profile .view-title { margin: 0 0 4px; }
 
+/* Администрирование */
+.admin-link { display: block; text-align: center; text-decoration: none; margin-bottom: 16px; }
+.admin-tools { margin-bottom: 8px; flex-wrap: nowrap; }
+.admin-tools input { flex: 1; }
+.admin-tools .btn { flex: none; width: 46px; }
+.u-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 8px; }
+.u-row .u-name { font-weight: 600; }
+.u-row .u-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.u-row .row .btn { padding: 8px 12px; font-size: .9rem; }
+.tag { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--muted); }
+.tag.warn { background: rgba(255, 138, 138, .15); color: #ff8a8a; }
+.tag.info { background: rgba(255, 200, 80, .15); color: var(--gold); }
+.pin-card { text-align: center; border: 2px solid var(--gold); margin-bottom: 12px; }
+.pin-card .pin { font-size: 2.6rem; font-weight: 800; letter-spacing: .3em; color: var(--gold); margin: 6px 0; font-variant-numeric: tabular-nums; }
+.btn.danger-btn { background: transparent; color: #ff8a8a; border: 1px solid rgba(255, 138, 138, .4); font-weight: 500; }
+#pinPanel.attention { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+#pinForm label { display: block; margin-bottom: 10px; }
+
 /* Десктоп: верхнее меню вместо нижней панели */
 @media (min-width: 900px) {
   .top { flex-wrap: wrap; }

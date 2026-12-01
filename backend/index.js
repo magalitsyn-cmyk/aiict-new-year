@@ -62,19 +62,27 @@ async function rateFail(ip) {
   await store.put(r);
 }
 
+// Администраторы — список id «фамилия|имя» через запятую (переменная ADMINS)
+const ADMINS = new Set((process.env.ADMINS || "галицын|максим").split(",").map((x) => x.trim().toLowerCase().replace(/ё/g, "е")).filter(Boolean));
+const isAdmin = (u) => ADMINS.has(u.sk);
+
+// sv — версия сессий пользователя: при сбросе PIN увеличивается, и все старые входы перестают действовать
 async function newSession(u) {
   const token = crypto.randomBytes(24).toString("base64url");
-  await store.put({ pk: "session", sk: token, uid: u.sk, at: Date.now() });
+  await store.put({ pk: "session", sk: token, uid: u.sk, sv: u.sv || 0, at: Date.now() });
   return { token, user: publicUser(u) };
 }
-const publicUser = (u) => ({ id: u.sk, last: u.last, first: u.first, name: displayName(u), joined: u.joined || [] });
+const publicUser = (u) => ({
+  id: u.sk, last: u.last, first: u.first, name: displayName(u), joined: u.joined || [],
+  ...(isAdmin(u) ? { admin: true } : {}), ...(u.mustChange ? { mustChange: true } : {}),
+});
 
 async function auth(token) {
   if (!token) fail(401, "Нужно войти");
   const s = await store.get("session", String(token));
   if (!s) fail(401, "Сессия истекла, войдите снова");
   const u = await store.get("user", s.uid);
-  if (!u) fail(401, "Пользователь не найден");
+  if (!u || (s.sv || 0) !== (u.sv || 0)) { await store.del("session", s.sk); fail(401, "Сессия истекла, войдите снова"); }
   return u;
 }
 
@@ -93,6 +101,34 @@ async function findByPin(pin) {
   return { key, found };
 }
 
+// Назначить пользователю PIN: он должен быть уникальным, индекс PIN-кодов обновляется.
+// false — PIN-код занят другим участником.
+async function setPin(u, pin) {
+  const { key, found } = await findByPin(pin);
+  if (found.some((x) => x.sk !== u.sk)) return false;
+  try { await store.put({ pk: "pin", sk: key, uid: u.sk }, { ifNotExists: true }); }
+  catch (e) {
+    if (e.code !== "EXISTS") throw e;
+    // Запись индекса осталась от удалённого пользователя или старого PIN — владельца у этого PIN нет
+    if ((await store.get("pin", key))?.uid !== u.sk) await store.put({ pk: "pin", sk: key, uid: u.sk });
+  }
+  if (u.pinKey && u.pinKey !== key) await store.del("pin", u.pinKey);
+  u.salt = crypto.randomBytes(16).toString("hex");
+  u.hash = hashPin(pin, u.salt);
+  u.pinKey = key;
+  return true;
+}
+
+async function changePin(u, { old, pin }, ip) {
+  pin = checkPin(pin, { strict: true });
+  await rateCheck(ip);
+  if (!u.mustChange && !pinMatches(u, checkPin(old))) { await rateFail(ip); fail(403, "Текущий PIN-код указан неверно"); }
+  if (!(await setPin(u, pin))) { await rateFail(ip); fail(422, "Этот PIN-код уже занят. Придумайте другой"); }
+  delete u.mustChange;
+  await store.put(u);
+  return { user: publicUser(u) };
+}
+
 async function register({ last, first, pin }, ip) {
   last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin, { strict: true });
   await rateCheck(ip);
@@ -108,7 +144,7 @@ async function register({ last, first, pin }, ip) {
     fail(422, "Этот PIN-код уже занят. Придумайте другой");
   }
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], at: Date.now() };
+  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], sv: 0, at: Date.now() };
   try { await store.put(u, { ifNotExists: true }); }
   catch (e) {
     await store.del("pin", key);
@@ -395,6 +431,57 @@ async function dailyPush() {
   return sendPush(() => true, { title: `${day.emoji} ${day.title}`, body, tag: `day-${day.d}`, url: SITE });
 }
 
+/* ===== Администрирование ===== */
+function requireAdmin(u) { if (!isAdmin(u)) fail(403, "Доступно только администратору"); }
+
+async function adminUsers() {
+  const [users, votes, letters] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter")]);
+  // Только факт участия — за кого голосовали и что написали, администратор не видит
+  const voted = new Set(votes.filter((v) => v.dm || v.sn).map((v) => v.sk));
+  const wrote = new Set(letters.map((l) => l.sk));
+  return {
+    users: users.map((u) => ({
+      id: u.sk, name: displayName(u), at: u.at || null, admin: isAdmin(u) || undefined,
+      mustChange: !!u.mustChange || undefined,
+      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk),
+    })).sort((a, b) => a.name.localeCompare(b.name, "ru")),
+  };
+}
+async function targetUser(id) {
+  const u = await store.get("user", String(id || ""));
+  if (!u) fail(404, "Пользователь не найден");
+  return u;
+}
+// Новый временный PIN (6 цифр, уникальный): старые входы на всех устройствах завершаются,
+// при входе попросим сменить PIN. Вход по биометрии на устройствах человека продолжает работать.
+async function adminResetPin(admin, { id }) {
+  const u = await targetUser(id);
+  let pin;
+  for (let i = 0; ; i++) {
+    if (i >= 20) fail(500, "Не удалось подобрать свободный PIN-код, попробуйте ещё раз");
+    pin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+    if (await setPin(u, pin)) break;
+  }
+  u.mustChange = true;
+  u.sv = (u.sv || 0) + 1;
+  await store.put(u);
+  console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
+  return { pin, name: displayName(u) };
+}
+// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+async function adminDelete(admin, { id }) {
+  const u = await targetUser(id);
+  if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
+  const [subs, creds] = await Promise.all([store.query("sub"), store.query("cred")]);
+  const mine = (list) => list.filter((x) => x.uid === u.sk);
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("song", u.sk),
+    ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
+    ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
+  await store.del("user", u.sk);
+  console.log(`admin ${admin.sk}: deleted ${u.sk}`);
+  return { ok: true };
+}
+
 /* ===== Маршрутизация ===== */
 async function route(req, ip) {
   const a = req.action;
@@ -413,6 +500,10 @@ async function route(req, ip) {
       await store.put(u);
       return { user: publicUser(u) };
     }
+    case "pin.change": return changePin(u, req, ip);
+    case "admin.users": requireAdmin(u); return adminUsers();
+    case "admin.resetPin": requireAdmin(u); return adminResetPin(u, req);
+    case "admin.delete": requireAdmin(u); return adminDelete(u, req);
     case "vote.get": return voteGet(u);
     case "vote.set": return voteSet(u, req);
     case "letter.get": return letterGet(u);

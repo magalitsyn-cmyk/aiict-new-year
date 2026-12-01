@@ -25,7 +25,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   assert.equal(r.status, 200, "вход со второго устройства только по PIN"); assert.notEqual(r.token, ivan);
   assert.equal(r.user.name, "Иванов Иван");
   const maria = (await call("register", { last: "Петрова", first: "Мария", pin: "432100" })).token;
-  const oleg = (await call("register", { last: "Сидоров-Белый", first: "Олег", pin: "111111" })).token;
+  let oleg = (await call("register", { last: "Сидоров-Белый", first: "Олег", pin: "111111" })).token;
   r = await call("register", { last: "<script>", first: "x", pin: "123123" }); assert.equal(r.status, 400);
 
   // Старый аккаунт (до входа по одному PIN): находится по PIN-коду и попадает в индекс
@@ -112,6 +112,48 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("chat.list", { token: oleg }); assert.equal(r.messages.length, 2); assert.equal(r.messages[1].name, "Петрова Мария");
   r = await call("chat.list", { token: oleg, after: r.messages[0].id }); assert.equal(r.messages.length, 1);
   r = await call("chat.list", { token: "bad" }); assert.equal(r.status, 401);
+
+  // Администратор: управление пользователями и сброс PIN (свой IP, чтобы не упереться в ограничение попыток)
+  const ac = (action, data) => call(action, data, "2.2.2.2");
+  r = await ac("admin.users", { token: ivan }); assert.equal(r.status, 403, "не админ");
+  r = await ac("register", { last: "Галицын", first: "Максим", pin: "202612" });
+  assert.equal(r.user.admin, true); const admin = r.token;
+  r = await ac("admin.users", { token: admin });
+  assert.equal(r.users.length, 5); const iv = r.users.find((x) => x.id === ivanId);
+  assert.equal(iv.voted, true); assert.equal(iv.letter, true);
+  assert.ok(!JSON.stringify(r).match(/hash|salt|pinKey|GPU|"dm"/), "админ не видит PIN, голоса и письма");
+  r = await ac("admin.resetPin", { token: admin, id: olegId });
+  assert.match(r.pin, /^\d{6}$/); const tmp = r.pin;
+  r = await ac("me", { token: oleg }); assert.equal(r.status, 401, "старые сессии завершены");
+  r = await ac("login", { pin: "111111" }); assert.equal(r.status, 403, "старый PIN не подходит");
+  r = await ac("login", { pin: tmp });
+  assert.equal(r.status, 200); assert.equal(r.user.name, "Сидоров-Белый Олег"); assert.equal(r.user.mustChange, true); oleg = r.token;
+  r = await ac("pin.change", { token: oleg, pin: "5555" }); assert.equal(r.status, 400, "новый PIN — 6 цифр");
+  r = await ac("pin.change", { token: oleg, pin: "123456" }); assert.equal(r.status, 422, "PIN Ивана занят");
+  r = await ac("pin.change", { token: oleg, pin: "555555" }); assert.equal(r.user.mustChange, undefined);
+  r = await ac("login", { pin: tmp }); assert.equal(r.status, 403, "временный PIN больше не действует");
+  r = await ac("pin.change", { token: oleg, old: "000000", pin: "666666" }); assert.equal(r.status, 403, "нужен текущий PIN");
+  r = await ac("pin.change", { token: oleg, old: "555555", pin: "666666" }); assert.equal(r.status, 200);
+  r = await ac("login", { pin: "555555" }); assert.equal(r.status, 403, "прежний PIN освобождён из индекса");
+  r = await ac("login", { pin: "666666" }); assert.equal(r.user.name, "Сидоров-Белый Олег");
+  r = await ac("me", { token: oleg }); assert.equal(r.status, 200, "своя сессия жива после смены PIN");
+  // Сброс PIN старого аккаунта (ещё без индекса)
+  await store.put({ pk: "user", sk: "древний|аккаунт", last: "Древний", first: "Аккаунт", salt,
+    hash: crypto.scryptSync("7777", salt, 32).toString("hex"), joined: [] });
+  r = await ac("admin.resetPin", { token: admin, id: "древний|аккаунт" });
+  r = await ac("login", { pin: r.pin }); assert.equal(r.user.name, "Древний Аккаунт");
+  r = await ac("login", { pin: "7777" }); assert.equal(r.status, 403);
+  r = await ac("admin.delete", { token: admin, id: "галицын|максим" }); assert.equal(r.status, 400, "себя нельзя");
+  const tmpUser = (await ac("register", { last: "Временный", first: "Тест", pin: "909090" })).token;
+  await ac("letter.set", { token: tmpUser, text: "удалить меня" });
+  const songs0 = (await call("song.list", { token: ivan })).songs.length;
+  r = await ac("song.set", { token: tmpUser, title: "Тест — Песня", url: "https://music.yandex.ru/album/1/track/2" }); assert.equal(r.songs.length, songs0 + 1);
+  r = await ac("admin.delete", { token: admin, id: "временный|тест" }); assert.equal(r.ok, true);
+  r = await ac("me", { token: tmpUser }); assert.equal(r.status, 401);
+  r = await ac("letter.get", { token: ivan }); assert.equal(r.count, 2, "письмо удалённого убрано");
+  r = await ac("song.list", { token: ivan }); assert.equal(r.songs.length, songs0, "песня удалённого убрана");
+  r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
+  r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);

@@ -85,7 +85,7 @@ function setAuthMode(m) {
   $("#authError").textContent = "";
 }
 function showAuth(message) {
-  setAuthMode(authMode);
+  setAuthMode("login");
   if (message) $("#authError").textContent = message;
   $("#auth").hidden = false;
   document.body.classList.add("locked");
@@ -129,7 +129,8 @@ $("#authForm").addEventListener("submit", async (e) => {
   try {
     finishLogin(await api(authMode, reg ? { last, first, pin } : { pin }));
     const saved = store.get("aiict-passkey", null);
-    if (!saved || saved.uid !== session.user.id) offerBiometrics();
+    // С временным PIN сначала смена PIN, биометрию предложим после неё
+    if (!session.user.mustChange && (!saved || saved.uid !== session.user.id)) offerBiometrics();
   } catch (x) {
     err.textContent = x.message;
     if (x.status === 409 && reg) setTimeout(() => { setAuthMode("login"); err.textContent = x.message; }, 0);
@@ -246,6 +247,9 @@ async function signOut(expired) {
   stopChat();
   plState = null; plCurrent = null;
   $("#userChip").hidden = true;
+  setAdminLinks(false);
+  adminState = null;
+  $("#adminResult").innerHTML = "";
   location.hash = "#calendar";
   showAuth(expired ? "Сессия истекла, войдите снова" : "");
 }
@@ -256,18 +260,24 @@ function afterLogin() {
   const chip = $("#userChip");
   chip.innerHTML = `<span class="avatar sm">${esc(initials(u))}</span><span class="chip-name">${esc(u.name)}</span>`;
   chip.hidden = false;
+  setAdminLinks(u.admin);
   renderCalendar();
   renderProgress();
-  showView(location.hash.slice(1));
+  // После сброса PIN администратором просим сразу придумать свой
+  if (u.mustChange && location.hash !== "#profile") location.hash = "#profile";
+  else showView(location.hash.slice(1));
   startChat();
   refreshPushBinding();
 }
+function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "vote", "mail", "chat", "profile"];
+const VIEWS = ["calendar", "playlist", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
+  if (v === "admin" && !session.user.admin) v = "calendar";
+  if (session?.user?.mustChange && v !== "calendar") v = "profile";
   currentView = v;
   VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
   $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
@@ -277,6 +287,7 @@ function showView(v) {
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
   if (v === "profile") { renderProfile(); renderBio(); }
+  if (v === "admin") loadAdmin();
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", () => {
@@ -722,6 +733,12 @@ async function renderProfile() {
   const u = session.user;
   $("#profAvatar").textContent = initials(u);
   $("#profName").textContent = u.name;
+  const must = !!u.mustChange;
+  $("#pinPanel").classList.toggle("attention", must);
+  $("#pinOldLabel").hidden = must;
+  $("#pinHint").textContent = must
+    ? "🔑 Вы вошли с временным PIN-кодом от администратора. Придумайте свой — с ним будете входить дальше."
+    : "Смените PIN-код, если кто-то мог его узнать.";
   $("#pushChat").checked = store.get("aiict-push-chat", false);
   const status = $("#pushStatus");
   const on = $("#pushOn"), off = $("#pushOff");
@@ -776,12 +793,105 @@ async function refreshPushBinding() {
   const sub = await currentSub().catch(() => null);
   if (sub) api("push.subscribe", { sub: sub.toJSON(), chat: store.get("aiict-push-chat", false) }).catch(() => {});
 }
+$("#pinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.currentTarget, msg = $("#pinMsg");
+  const must = !!session.user.mustChange;
+  const old = f.old.value.trim(), pin = f.pin.value.trim();
+  msg.className = "error";
+  if (!must && !/^\d{4,6}$/.test(old)) return (msg.textContent = "Введите текущий PIN-код"), f.old.focus();
+  if (!/^\d{6}$/.test(pin)) return (msg.textContent = "Новый PIN-код — ровно 6 цифр"), f.pin.focus();
+  if (pin !== f.pin2.value.trim()) return (msg.textContent = "PIN-коды не совпадают"), f.pin2.focus();
+  $("#pinSave").disabled = true;
+  try {
+    const r = await api("pin.change", { old, pin });
+    const wasTemp = must;
+    session.user = r.user;
+    saveSession();
+    f.reset();
+    renderProfile();
+    msg.className = "ok";
+    msg.textContent = "✓ PIN-код изменён. Входите с ним на других устройствах";
+    const saved = store.get("aiict-passkey", null);
+    if (wasTemp && (!saved || saved.uid !== session.user.id)) offerBiometrics();
+  } catch (x) { msg.textContent = x.message; }
+  finally { $("#pinSave").disabled = false; }
+});
 $("#pushOn").addEventListener("click", enablePush);
 $("#pushOff").addEventListener("click", () => disablePush(false));
 $("#pushChat").addEventListener("change", async (e) => {
   store.set("aiict-push-chat", e.target.checked);
   const sub = await currentSub();
   if (sub) api("push.subscribe", { sub: sub.toJSON(), chat: e.target.checked }).catch(() => {});
+});
+
+/* ===== Администрирование ===== */
+let adminState = null;
+const fmtDate = (ts) => (ts ? new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "long" }) : "");
+async function loadAdmin() {
+  const body = $("#adminBody");
+  if (!adminState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { adminState = await api("admin.users"); renderAdmin(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderAdmin() {
+  const all = adminState.users;
+  const norm = (x) => x.toLowerCase().replace(/ё/g, "е");
+  const q = norm($("#adminSearch").value.trim());
+  const list = q ? all.filter((u) => norm(u.name).includes(q)) : all;
+  $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length}`;
+  const me = session.user.id;
+  $("#adminBody").innerHTML = list.length ? list.map((u) => `
+    <div class="panel u-row">
+      <div>
+        <div class="u-name">${esc(u.name)}${u.id === me ? ` <span class="muted small">(вы)</span>` : ""}</div>
+        <div class="u-meta">
+          ${u.admin ? `<span class="tag info">администратор</span>` : ""}
+          ${u.mustChange ? `<span class="tag info">временный PIN</span>` : ""}
+          ${u.voted ? `<span class="tag">🗳️ голосовал(а)</span>` : ""}
+          ${u.letter ? `<span class="tag">✉️ письмо</span>` : ""}
+          ${u.at ? `<span class="tag">с ${fmtDate(u.at)}</span>` : ""}
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" data-a="reset" data-id="${esc(u.id)}">🔑 Сбросить PIN</button>
+        ${u.id === me ? "" : `<button class="btn danger-btn" data-a="delete" data-id="${esc(u.id)}">Удалить</button>`}
+      </div>
+    </div>`).join("") : `<p class="muted center">${q ? "Никого не нашлось" : "Пока никто не зарегистрирован"}</p>`;
+}
+$("#adminSearch").addEventListener("input", () => adminState && renderAdmin());
+$("#adminReload").addEventListener("click", () => { $("#adminResult").innerHTML = ""; loadAdmin(); });
+$("#adminBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  const u = adminState.users.find((x) => x.id === b.dataset.id);
+  if (!u) return;
+  const out = $("#adminResult");
+  const isMe = u.id === session.user.id;
+  if (b.dataset.a === "reset" && !confirm(`Сбросить PIN-код: ${u.name}?\n\nСтарый PIN перестанет работать, все входы ${isMe ? "(включая этот) " : ""}завершатся.`)) return;
+  if (b.dataset.a === "delete" && !confirm(`Удалить пользователя ${u.name}?\n\nВместе с ним удалятся его голос и письмо Деду Морозу. Сообщения в чате останутся. Отменить нельзя.`)) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.a === "reset") {
+      const r = await api("admin.resetPin", { id: u.id });
+      if (isMe) { alert(`Ваш новый временный PIN: ${r.pin}\nЗапомните его — сейчас нужно будет войти заново.`); return signOut(true); }
+      out.innerHTML = `<section class="panel pin-card" role="status">
+        <p>Временный PIN для <b>${esc(r.name)}</b></p>
+        <p class="pin">${esc(r.pin)}</p>
+        <p class="muted small">Передайте его лично. При входе человек сам задаст новый PIN.<br>Больше этот PIN нигде показан не будет.</p>
+        <button class="btn secondary" id="pinCardClose">Готово</button>
+      </section>`;
+      $("#pinCardClose").addEventListener("click", () => { out.innerHTML = ""; });
+      out.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (b.dataset.a === "delete") {
+      await api("admin.delete", { id: u.id });
+      out.innerHTML = `<p class="ok center">✓ ${esc(u.name)} удалён(а)</p>`;
+    }
+    await loadAdmin();
+  } catch (x) {
+    out.innerHTML = `<p class="error center">${esc(x.message)}</p>`;
+    b.disabled = false;
+  }
 });
 
 /* ===== События интерфейса ===== */
@@ -877,6 +987,8 @@ if (API) {
     api("me").then((r) => {
       session.user = r.user;
       saveSession();
+      setAdminLinks(r.user.admin);
+      if (r.user.mustChange) location.hash = "#profile";
       joined = new Set(r.user.joined);
       renderCalendar();
       renderProgress();

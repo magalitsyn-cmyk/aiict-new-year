@@ -33,6 +33,7 @@
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
+      <a href="#admin" data-view="admin" data-admin hidden>🛠️ Пользователи</a>
     </nav>
     <div class="top-right">
       <button class="install" id="installBtn" hidden>Установить</button>
@@ -136,6 +137,24 @@
           <p class="muted">На другом телефоне или компьютере достаточно ввести свой PIN-код.</p>
         </div>
       </section>
+      <section class="panel" id="pinPanel">
+        <h2>PIN-код</h2>
+        <p class="muted small" id="pinHint">Смените PIN-код, если кто-то мог его узнать.</p>
+        <form id="pinForm" novalidate>
+          <label id="pinOldLabel">Текущий PIN-код
+            <input name="old" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password">
+          </label>
+          <label>Новый PIN-код <span class="muted">(6 цифр)</span>
+            <input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+          </label>
+          <label>Повторите новый PIN-код
+            <input name="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password">
+          </label>
+          <p class="error" id="pinMsg" role="status"></p>
+          <button class="btn" id="pinSave">Сменить PIN-код</button>
+        </form>
+      </section>
+      <a class="btn secondary wide admin-link" href="#admin" data-admin hidden>🛠️ Управление пользователями</a>
       <section class="panel">
         <h2>Push-уведомления</h2>
         <p id="pushStatus" class="muted"></p>
@@ -158,6 +177,25 @@
           Отпечаток или лицо не покидают устройство: сайт получает только подтверждение.</p>
       </section>
       <button class="ghost danger" id="logoutBtn">Выйти</button>
+    </div>
+  </div>
+
+  <!-- Администрирование -->
+  <div class="view" id="view-admin" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">Пользователи</h2>
+        <p>Если коллега забыл PIN-код, нажмите <b>«Сбросить PIN»</b> и передайте ему новый временный PIN лично.
+          После входа приложение попросит придумать свой. Все прежние входы этого человека на других устройствах завершатся.</p>
+        <p class="muted small">Видно только, голосовал ли человек и писал ли письмо, — но не за кого и не что.</p>
+      </section>
+      <div class="row admin-tools">
+        <input type="search" id="adminSearch" placeholder="Поиск по фамилии или имени" aria-label="Поиск">
+        <button class="btn secondary" id="adminReload" aria-label="Обновить">↻</button>
+      </div>
+      <p class="muted small" id="adminCount"></p>
+      <div id="adminResult"></div>
+      <div id="adminBody"></div>
     </div>
   </div>
 
