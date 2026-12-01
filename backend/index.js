@@ -380,26 +380,41 @@ async function songLookup({ url, title }) {
 
 const ymLink = (s) => `https://music.yandex.ru${s.album ? `/album/${s.album}` : ""}/track/${s.track}`;
 
+// Песен у человека может быть много. Старые записи (одна на человека) хранились с sk = id пользователя.
+const SONGS_PER_USER = 30;
+const songOwner = (s) => s.uid || s.sk;
 async function songList(u) {
   const all = await store.query("song");
+  const admin = isAdmin(u);
   const songs = all.sort((a, b) => a.at - b.at).map((s) => ({
-    uid: s.sk, name: s.name, title: s.title, album: s.album, track: s.track, url: ymLink(s), at: s.at, mine: s.sk === u.sk,
+    id: s.sk, uid: songOwner(s), name: s.name, title: s.title, album: s.album, track: s.track, url: ymLink(s), at: s.at,
+    mine: songOwner(s) === u.sk, canDelete: admin || songOwner(s) === u.sk,
   }));
-  return { songs, my: songs.find((s) => s.mine) || null };
+  return { songs, myCount: songs.filter((s) => s.mine).length, limit: SONGS_PER_USER };
 }
-async function songSet(u, { url, title }) {
+async function songAdd(u, { url, title }) {
   let t = String(title || "").trim().replace(/\s+/g, " ");
   const r = await resolveSong(url, t);
+  const all = await store.query("song");
+  const dup = all.find((s) => s.track === r.track);
+  if (dup) fail(409, `Эта песня уже в плейлисте: «${dup.title}», добавил(а) ${dup.name}`);
   if (!t) t = r.title || "";
-  const s = { album: r.album, track: r.track };
   if (t.length < 2) fail(400, "Не удалось узнать название. Впишите исполнителя и название вручную");
   if (t.length > 120) fail(400, "Название длиннее 120 символов");
-  const old = await store.get("song", u.sk);
-  await store.put({ pk: "song", sk: u.sk, name: displayName(u), title: t, album: s.album, track: s.track, at: old?.at || Date.now() });
+  if (all.filter((s) => songOwner(s) === u.sk).length >= SONGS_PER_USER) fail(400, `Можно добавить не больше ${SONGS_PER_USER} песен`);
+  // Время строго растёт — порядок песен однозначен даже при добавлении в одну миллисекунду
+  const at = Math.max(Date.now(), ...all.map((s) => (s.at || 0) + 1));
+  await store.put({ pk: "song", sk: `${String(at).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`,
+    uid: u.sk, name: displayName(u), title: t, album: r.album, track: r.track, at });
   return songList(u);
 }
-async function songDelete(u) {
-  await store.del("song", u.sk);
+async function songDelete(u, { id }) {
+  if (!id) fail(400, "Не указана песня");
+  const s = await store.get("song", String(id));
+  if (s) {
+    if (songOwner(s) !== u.sk && !isAdmin(u)) fail(403, "Удалять можно только свои песни");
+    await store.del("song", s.sk);
+  }
   return songList(u);
 }
 
@@ -676,9 +691,10 @@ async function adminResetPin(admin, { id }) {
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds] = await Promise.all([store.query("sub"), store.query("cred")]);
+  const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("song", u.sk), store.del("photovote", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
+    ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
@@ -715,8 +731,8 @@ async function route(req, ip) {
     case "letter.delete": return letterDelete(u);
     case "song.list": return songList(u);
     case "song.lookup": return songLookup(req);
-    case "song.set": return songSet(u, req);
-    case "song.delete": return songDelete(u);
+    case "song.add": case "song.set": return songAdd(u, req);
+    case "song.delete": return songDelete(u, req);
     case "photo.list": return photoList(u);
     case "photo.upload": return photoUpload(u, req);
     case "photo.add": return photoAdd(u, req);

@@ -57,7 +57,7 @@ jobs:
       - name: Загрузка сайта
         run: |
           mkdir -p dist
-          cp -r index.html style.css script.js data.js config.js sw.js manifest.webmanifest icons img dist/
+          cp -r index.html version.js style.css script.js data.js config.js sw.js manifest.webmanifest icons img dist/
           if [ -n "${API_URL:-}" ]; then
             echo "window.AIICT_API = \"$API_URL\";" > dist/config.js
           fi
@@ -65,7 +65,7 @@ jobs:
           aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete --exclude "photos/*" \
             --cache-control "public, max-age=300"
           # Страница, настройки и service worker — без кэша, чтобы обновления приходили сразу
-          for f in index.html sw.js config.js; do
+          for f in index.html sw.js config.js version.js; do
             aws s3 cp "dist/$f" "s3://$BUCKET/$f" --endpoint-url "$ENDPOINT" --cache-control "no-cache"
           done
           aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" --endpoint-url "$ENDPOINT" \

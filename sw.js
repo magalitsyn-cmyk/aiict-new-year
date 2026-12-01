@@ -1,6 +1,7 @@
 // Офлайн-режим: сначала сеть, при её отсутствии — кэш
-const CACHE = "aiict-advent-v8-chat";
-const ASSETS = ["./", "index.html", "style.css", "script.js", "data.js", "config.js", "manifest.webmanifest",
+importScripts("version.js");
+const CACHE = "aiict-advent-" + self.APP_VERSION;
+const ASSETS = ["./", "index.html", "version.js", "style.css", "script.js", "data.js", "config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "img/ded-moroz.svg", "img/snegurochka.svg"];
 
@@ -16,7 +17,8 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req).then((res) => {
+    // no-cache: всегда сверяться с сервером, а не брать файл из HTTP-кэша браузера
+    fetch(req, { cache: "no-cache" }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
