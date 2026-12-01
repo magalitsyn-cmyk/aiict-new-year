@@ -816,7 +816,7 @@ let chatBusy = false;
 let chatRx = null;      // курсор журнала реакций
 let chatReply = null;   // сообщение, на которое отвечаем
 let chatActive = null;  // сообщение с открытой панелью действий
-const REACTIONS = ["👍", "❤️", "😂", "🎉", "🎄", "😮", "😢", "🔥"];
+const REACTIONS = ["👍", "❤️", "😂", "🎉", "🎄", "😮", "🔥"];
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (ts) => new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
 
@@ -867,6 +867,7 @@ function renderChat() {
     return `${sep}<div class="msg ${me ? "me" : ""} ${i === 0 ? "m-first" : ""} ${m.id === chatActive ? "active" : ""}" data-id="${esc(m.id)}">
       <div class="m-actions" role="toolbar" aria-label="Действия с сообщением">
         ${REACTIONS.map((e) => `<button type="button" class="ma-e" data-e="${e}" aria-label="Реакция ${e}">${e}</button>`).join("")}
+        <button type="button" class="ma-more" aria-label="Другие смайлики" title="Другие смайлики">＋</button>
         <button type="button" class="ma-reply" aria-label="Ответить" title="Ответить">↩</button>
       </div>
       ${me ? "" : `<div class="m-name">${esc(m.name)}</div>`}
@@ -901,7 +902,7 @@ function scheduleChat() {
 }
 function startChat() { if (API) { fetchChat(); scheduleChat(); } }
 function stopChat() {
-  clearTimeout(chatTimer); chatMsgs = []; chatLast = null; chatRx = null; chatActive = null; setReply(null);
+  clearTimeout(chatTimer); chatMsgs = []; chatLast = null; chatRx = null; chatActive = null; setReply(null); closeEmoji();
   $("#chatList").innerHTML = ""; delete $("#chatList").dataset.init;
 }
 function openChat() {
@@ -950,6 +951,7 @@ $("#chatList").addEventListener("click", (e) => {
   }
   const btn = e.target.closest(".rx, .ma-e");
   if (btn) return react(id, btn.dataset.e);
+  if (e.target.closest(".ma-more")) { setActive(null); return openEmoji(id); }
   if (e.target.closest(".ma-reply")) { setActive(null); return setReply(chatMsgs.find((m) => m.id === id)); }
   // Нажатие на сообщение открывает панель реакций и ответа (на телефоне; на компьютере она видна при наведении)
   if (msgEl && !getSelection().toString()) setActive(chatActive === id ? null : id);
@@ -960,7 +962,73 @@ $("#chatList").addEventListener("dblclick", (e) => {
   if (id && !e.target.closest("button")) { getSelection().removeAllRanges(); setActive(null); setReply(chatMsgs.find((m) => m.id === id)); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && currentView === "chat") { if (chatActive) setActive(null); else if (chatReply) setReply(null); }
+  if (e.key !== "Escape" || currentView !== "chat") return;
+  if (!$("#emojiPanel").hidden) closeEmoji();
+  else if (chatActive) setActive(null);
+  else if (chatReply) setReply(null);
+});
+
+/* Панель смайликов: вставка в сообщение (emojiFor = null) или реакция на сообщение (emojiFor = id) */
+const EMOJI = window.AIICT_EMOJI || [];
+const touch = matchMedia("(pointer: coarse)").matches;
+let emojiFor = null;
+let emojiTab = null;
+const recentEmoji = () => store.get("aiict-emoji-recent", []);
+function rememberEmoji(e) { store.set("aiict-emoji-recent", [e, ...recentEmoji().filter((x) => x !== e)].slice(0, 32)); }
+function renderEmojiTabs() {
+  const tabs = [{ icon: "🕘", name: "Недавние", id: "recent" }, ...EMOJI.map((c, i) => ({ ...c, id: String(i) }))];
+  $("#emojiTabs").innerHTML = tabs.map((t) =>
+    `<button type="button" role="tab" data-tab="${t.id}" aria-selected="${t.id === emojiTab}" title="${esc(t.name)}">${t.icon}</button>`).join("");
+}
+function renderEmojiGrid() {
+  const list = emojiTab === "recent" ? recentEmoji() : EMOJI[+emojiTab].list.split(" ");
+  $("#emojiGrid").innerHTML = list.length
+    ? list.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join("")
+    : `<p class="muted center">Здесь появятся смайлики, которые вы используете</p>`;
+  $("#emojiGrid").scrollTop = 0;
+}
+function openEmoji(forId = null) {
+  emojiFor = forId;
+  emojiTab = emojiTab ?? (recentEmoji().length ? "recent" : "0");
+  $("#emojiTitle").textContent = forId ? "Реакция на сообщение" : "Смайлики";
+  renderEmojiTabs();
+  renderEmojiGrid();
+  $("#emojiPanel").hidden = false;
+  $("#emojiBtn").classList.toggle("on", !forId);
+  // На телефоне не держим клавиатуру открытой — иначе она закроет панель
+  if (touch) chatInput.blur();
+}
+function closeEmoji() { $("#emojiPanel").hidden = true; $("#emojiBtn").classList.remove("on"); emojiFor = null; }
+function insertEmoji(e) {
+  const start = chatInput.selectionStart ?? chatInput.value.length, end = chatInput.selectionEnd ?? start;
+  if (chatInput.value.length + e.length > chatInput.maxLength) return;
+  chatInput.setRangeText(e, start, end, "end");
+  chatInput.dispatchEvent(new Event("input"));
+  if (!touch) chatInput.focus();
+}
+$("#emojiBtn").addEventListener("click", () => {
+  if (!$("#emojiPanel").hidden && !emojiFor) { closeEmoji(); chatInput.focus(); } else openEmoji(null);
+});
+$("#emojiClose").addEventListener("click", closeEmoji);
+$("#emojiTabs").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab]");
+  if (!t) return;
+  emojiTab = t.dataset.tab;
+  renderEmojiTabs();
+  renderEmojiGrid();
+});
+$("#emojiGrid").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-e]");
+  if (!b) return;
+  rememberEmoji(b.dataset.e);
+  if (emojiFor) { const id = emojiFor; closeEmoji(); react(id, b.dataset.e); }
+  else insertEmoji(b.dataset.e);
+});
+// Клавиатура на телефоне и панель смайликов не показываются одновременно
+chatInput.addEventListener("focus", () => { if (touch && !$("#emojiPanel").hidden) closeEmoji(); });
+document.addEventListener("click", (e) => {
+  // Перерисованная кнопка вкладки уже не в документе — такой клик не считается «мимо панели»
+  if (!$("#emojiPanel").hidden && e.target.isConnected && !e.target.closest("#emojiPanel, #emojiBtn, .ma-more")) closeEmoji();
 });
 chatInput.addEventListener("input", () => {
   chatInput.style.height = "auto";
@@ -982,6 +1050,7 @@ $("#chatForm").addEventListener("submit", async (e) => {
     await api("chat.send", { text, ...(chatReply ? { replyTo: chatReply.id } : {}) });
     chatInput.value = "";
     setReply(null);
+    closeEmoji();
     chatInput.style.height = "auto";
     $("#chatList").dataset.init = "";
     await fetchChat();

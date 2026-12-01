@@ -1,7 +1,7 @@
 // Офлайн-режим: сначала сеть, при её отсутствии — кэш
 importScripts("version.js");
 const CACHE = "aiict-advent-" + self.APP_VERSION;
-const ASSETS = ["./", "index.html", "version.js", "style.css", "script.js", "data.js", "config.js", "manifest.webmanifest",
+const ASSETS = ["./", "index.html", "version.js", "style.css", "script.js", "data.js", "emoji.js", "config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "img/ded-moroz.svg", "img/snegurochka.svg"];
 

@@ -391,6 +391,22 @@ select option { background: var(--bg-2); color: var(--fg); }
 .cr-body span { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cr-close { flex: none; border: 0; background: none; color: var(--muted); width: 32px; height: 32px; border-radius: 50%; }
 .cr-close:hover { background: var(--card-hover); color: var(--fg); }
+.emoji-btn { flex: none; width: 42px; border: 0; border-radius: 12px; background: none; font-size: 1.4rem; line-height: 1; filter: grayscale(.4); }
+.emoji-btn:hover, .emoji-btn.on { background: var(--card-hover); filter: none; }
+.emoji-panel { display: flex; flex-direction: column; height: min(280px, 42vh); border-top: 1px solid var(--line); background: var(--bg-2); }
+.ep-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 0 14px; font-size: .8rem; color: var(--muted); }
+.ep-tabs { display: flex; gap: 2px; padding: 2px 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.ep-tabs button { flex: none; border: 0; background: none; width: 38px; height: 34px; border-radius: 10px; font-size: 1.2rem; opacity: .55; }
+.ep-tabs button[aria-selected="true"] { opacity: 1; background: var(--card-hover); }
+.ep-grid {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 6px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); align-content: start;
+}
+.ep-grid button { border: 0; background: none; height: 42px; border-radius: 10px; font-size: 1.6rem; line-height: 1; }
+.ep-grid button:hover { background: var(--card-hover); }
+.ep-grid button:active { transform: scale(.88); }
+.ep-grid p { grid-column: 1 / -1; padding: 24px 8px; font-size: .9rem; }
+.ma-more { color: var(--muted); font-weight: 700; }
 .chat-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); background: rgba(11, 16, 38, .5); }
 .chat-form textarea { resize: none; max-height: 140px; padding: 10px 12px; }
 .send { flex: none; width: 46px; border: 0; border-radius: 12px; background: var(--tangerine); color: #2a1500; font-size: 1.2rem; }
