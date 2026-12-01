@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const webpush = require("web-push");
 const D = require("./data.js");
 const store = require("./store.js");
+const { santaReply } = require("./santa.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -293,25 +294,44 @@ async function voteSet(u, { dm, sn }) {
 /* ===== Ящик Деда Мороза ===== */
 // Одно письмо на человека. До дня финала письма видит только автор, потом — все (подпись только по желанию автора).
 async function letterGet(u) {
-  const [mine, all] = await Promise.all([store.get("letter", u.sk), store.query("letter")]);
+  const [mine, all, alive] = await Promise.all([store.get("letter", u.sk), store.query("letter"), aiAlive()]);
   const res = {
     open: lettersOpen(), opensAt: LETTERS_AT, count: all.length,
-    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at } : null,
+    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at, ...replyTo(mine, alive) } : null,
   };
   if (res.open) {
     // Случайный, но стабильный порядок — авторов нельзя угадать по времени отправки
     const key = (l) => crypto.createHash("sha256").update("order:" + l.sk).digest("hex");
     res.letters = all.sort((a, b) => (key(a) < key(b) ? -1 : 1))
-      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk }));
+      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk, reply: replyTo(l).reply }));
   }
   return res;
+}
+// Шуточный ответ Деда Мороза: автор видит его сразу, остальные — когда ящик откроется.
+// По имени обращаемся только в подписанных письмах, чтобы ответ не раскрыл анонимного автора.
+// Если подключена нейросеть (GitHub Models через GitHub Actions, см. .github/workflows/santa-replies.yml),
+// ответ пишет она; пока ответа нет — «Дед Мороз пишет ответ», а если он так и не пришёл — ответ из шаблонов.
+const SANTA_SECRET = process.env.SANTA_SECRET || "";
+const AI_WAIT = 3 * 3600 * 1000; // сколько ждём ответа нейросети, прежде чем показать шаблонный
+const letterName = (l) => (l.signed ? l.first || String(l.name || "").split(" ").pop() : null);
+// Отпечаток письма: ответ нейросети действителен, пока не изменились текст, подпись или имя
+const letterHash = (l) => crypto.createHash("sha256").update(JSON.stringify([l.text, letterName(l)])).digest("hex").slice(0, 32);
+// «Пишет ответ» показываем, только если GitHub Actions заходил за письмами в последний час — иначе сразу шаблон
+const aiAlive = async () => !!SANTA_SECRET && Date.now() - ((await store.get("config", "santa"))?.at || 0) < 3600 * 1000;
+function replyTo(l, alive = false) {
+  if (l.ai && l.aiFor === letterHash(l)) return { reply: l.ai, by: "ai" };
+  if (alive && !lettersOpen() && Date.now() - (l.at || 0) < AI_WAIT) return { reply: null, pending: true };
+  return { reply: santaReply(l.text, { name: letterName(l), year: D.YEAR }), by: "template" };
 }
 async function letterSet(u, { text, signed }) {
   if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
   const t = String(text || "").trim();
   if (t.length < 3) fail(400, "Напишите хотя бы пару слов");
   if (t.length > 2000) fail(400, "Письмо длиннее 2000 символов");
-  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), at: Date.now() });
+  // Ответ нейросети переносим: если письмо по сути не изменилось, он остаётся в силе (см. letterHash)
+  const prev = await store.get("letter", u.sk);
+  const keep = prev?.ai ? { ai: prev.ai, aiFor: prev.aiFor, aiAt: prev.aiAt } : {};
+  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), first: u.first, at: Date.now(), ...keep });
   return letterGet(u);
 }
 async function letterDelete(u) {
@@ -705,6 +725,37 @@ async function adminDelete(admin, { id }) {
   return { ok: true };
 }
 
+/* ===== Ответы нейросети (вызывает GitHub Actions) ===== */
+// Доступ — по общему секрету SANTA_SECRET. Наружу не уходят ни id пользователя, ни имя автора
+// анонимного письма: письмо обозначается непрозрачным id, имя передаётся только у подписанных.
+function requireSanta(req) {
+  const a = Buffer.from(String(req.secret || "")), b = Buffer.from(SANTA_SECRET);
+  if (!SANTA_SECRET || a.length !== b.length || !crypto.timingSafeEqual(a, b)) fail(403, "Нет доступа");
+}
+const letterRef = (l) => crypto.createHmac("sha256", SANTA_SECRET).update("letter:" + l.sk).digest("hex").slice(0, 24);
+async function santaPending(req) {
+  requireSanta(req);
+  await store.put({ pk: "config", sk: "santa", at: Date.now() });
+  const all = await store.query("letter");
+  const todo = all.filter((l) => !(l.ai && l.aiFor === letterHash(l))).sort((a, b) => (a.at || 0) - (b.at || 0));
+  return { total: all.length, letters: todo.slice(0, Math.min(Number(req.limit) || 20, 50))
+    .map((l) => ({ id: letterRef(l), hash: letterHash(l), text: l.text, name: letterName(l) })) };
+}
+async function santaSave(req) {
+  requireSanta(req);
+  const byRef = new Map((await store.query("letter")).map((l) => [letterRef(l), l]));
+  let saved = 0;
+  for (const r of (Array.isArray(req.replies) ? req.replies : []).slice(0, 50)) {
+    const l = byRef.get(String(r.id));
+    const text = String(r.reply || "").trim().slice(0, 3000);
+    // Письмо могли изменить, пока нейросеть думала: такой ответ уже не подходит
+    if (!l || r.hash !== letterHash(l) || text.length < 20) continue;
+    await store.put({ ...l, ai: text, aiFor: r.hash, aiAt: Date.now() });
+    saved++;
+  }
+  return { saved };
+}
+
 /* ===== Маршрутизация ===== */
 async function route(req, ip) {
   const a = req.action;
@@ -713,6 +764,8 @@ async function route(req, ip) {
   if (a === "login") return login(req, ip);
   if (a === "passkey.loginOptions") return passkeyLoginOptions();
   if (a === "passkey.login") return passkeyLogin(req, ip);
+  if (a === "santa.pending") return santaPending(req);
+  if (a === "santa.save") return santaSave(req);
   const u = await auth(req.token);
   switch (a) {
     case "me": return { user: publicUser(u) };

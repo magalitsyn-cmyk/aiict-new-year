@@ -772,6 +772,7 @@ function renderMail(msg = "", isErr = false) {
         <p class="l-num">Письмо № ${l.n}${l.mine ? " · ваше" : ""}</p>
         <p class="l-text">${esc(l.text)}</p>
         <p class="l-from">— ${l.from ? esc(l.from) : "Аноним"}</p>
+        ${l.reply ? `<details class="l-reply"${l.mine ? " open" : ""}><summary>🎅 Ответ Деда Мороза</summary><p>${esc(l.reply)}</p></details>` : ""}
       </article>`).join("") : `<p class="muted center">В этом году писем не было.</p>`;
     return;
   }
@@ -788,7 +789,17 @@ function renderMail(msg = "", isErr = false) {
         ${my ? `<button type="button" class="btn secondary" id="letterDel">Удалить</button>` : ""}
       </div>
       <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
-    </form>`;
+    </form>
+    ${my?.pending ? `<section class="panel letter santa-reply" id="santaReply">
+      <p class="l-num">🎅 Ответ Деда Мороза</p>
+      <p class="l-text">Дед Мороз читает письмо и пишет ответ… ✍️</p>
+      <p class="muted small">Обычно это занимает 10–30 минут. Загляните в ящик чуть позже.</p>
+    </section>` : ""}
+    ${my?.reply ? `<section class="panel letter santa-reply" id="santaReply">
+      <p class="l-num">🎅 Ответ Деда Мороза</p>
+      <p class="l-text">${esc(my.reply)}</p>
+      <p class="muted small">Ответ увидят все вместе с письмом ${LETTERS_OPEN_DAY} декабря. Измените письмо, и Дед Мороз ответит заново.</p>
+    </section>` : ""}`;
   const ta = $("#letterText");
   const upd = () => { $("#letterCount").textContent = `${ta.value.length} / 2000`; };
   ta.addEventListener("input", upd);
@@ -798,7 +809,8 @@ function renderMail(msg = "", isErr = false) {
     $("#letterSave").disabled = true;
     try {
       mailState = await api("letter.set", { text: ta.value, signed: $("#letterSigned").checked });
-      renderMail(`✓ Письмо в ящике. Дед Мороз прочитает его ${LETTERS_OPEN_DAY} декабря`);
+      renderMail(mailState.my?.reply ? "✓ Письмо в ящике. Дед Мороз уже ответил — смотрите ниже 👇" : "✓ Письмо в ящике. Дед Мороз скоро ответит 👇");
+      $("#santaReply")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (x) { renderMail(x.message, true); $("#letterText").value = ta.value; }
   });
   $("#letterDel")?.addEventListener("click", async () => {

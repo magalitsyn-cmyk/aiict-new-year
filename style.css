@@ -315,6 +315,11 @@ select option { background: var(--bg-2); color: var(--fg); }
 .l-num { color: var(--gold); font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; }
 .l-text { font-size: 1.15rem; line-height: 1.6; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .l-from { text-align: right; color: var(--muted); font-style: italic; }
+.santa-reply { margin-top: 12px; border-color: rgba(255, 212, 121, .5); }
+.santa-reply .l-text { font-size: 1rem; }
+.l-reply { margin-top: 10px; border-top: 1px dashed rgba(255, 255, 255, .15); padding-top: 8px; }
+.l-reply summary { cursor: pointer; color: var(--gold); font-weight: 600; font-size: .9rem; }
+.l-reply p { margin-top: 8px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Плейлист */
 .song-form { display: grid; gap: 10px; }
