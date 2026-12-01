@@ -139,6 +139,24 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("chat.list", { token: oleg }); assert.equal(r.messages.length, 2); assert.equal(r.messages[1].name, "Петрова Мария");
   r = await call("chat.list", { token: oleg, after: r.messages[0].id }); assert.equal(r.messages.length, 1);
   r = await call("chat.list", { token: "bad" }); assert.equal(r.status, 401);
+  // Ответы и реакции
+  const first = r0 => r0.messages[0];
+  r = await call("chat.list", { token: oleg }); const m1 = first(r), rx0 = r.rx, lastId = r.messages[1].id;
+  await new Promise((r) => setTimeout(r, 5));
+  r = await call("chat.send", { token: oleg, text: "Ответ", replyTo: m1.id });
+  assert.equal(r.message.reply.name, "Иванов Иван"); assert.equal(r.message.reply.text, "Привет всем!");
+  r = await call("chat.send", { token: oleg, text: "x", replyTo: "нет" }); assert.equal(r.status, 404);
+  r = await call("chat.react", { token: oleg, id: m1.id, emoji: "💩" }); assert.equal(r.status, 400, "только из набора");
+  r = await call("chat.react", { token: oleg, id: m1.id, emoji: "👍" }); assert.deepEqual(r.reactions[0].names, ["Сидоров-Белый Олег"]);
+  r = await call("chat.react", { token: maria, id: m1.id, emoji: "👍" }); assert.equal(r.reactions[0].uids.length, 2);
+  r = await call("chat.list", { token: ivan, after: lastId, rxAfter: rx0 });
+  assert.equal(r.messages.length, 1); assert.equal(r.reactions[m1.id].list[0].uids.length, 2, "реакции на старое сообщение приходят при опросе");
+  const rx1 = r.rx;
+  r = await call("chat.react", { token: oleg, id: m1.id, emoji: "👍" }); assert.equal(r.reactions[0].uids.length, 1, "повтор снимает реакцию");
+  r = await call("chat.list", { token: ivan, after: lastId, rxAfter: rx1 }); assert.equal(r.reactions[m1.id].list[0].uids[0], mariaId);
+  r = await call("chat.react", { token: maria, id: m1.id, emoji: "👍" }); assert.deepEqual(r.reactions, [], "последняя реакция снята");
+  r = await call("chat.list", { token: ivan, after: lastId, rxAfter: rx1 }); assert.deepEqual(r.reactions[m1.id], { v: 4, list: [] });
+  r = await call("chat.list", { token: ivan }); assert.deepEqual(r.messages[0].reactions, []); assert.equal(r.messages[0].rv, 4); assert.ok(r.rx);
 
   // Администратор: управление пользователями и сброс PIN (свой IP, чтобы не упереться в ограничение попыток)
   const ac = (action, data) => call(action, data, "2.2.2.2");

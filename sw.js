@@ -1,5 +1,5 @@
 // Офлайн-режим: сначала сеть, при её отсутствии — кэш
-const CACHE = "aiict-advent-v7-photos";
+const CACHE = "aiict-advent-v8-chat";
 const ASSETS = ["./", "index.html", "style.css", "script.js", "data.js", "config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "img/ded-moroz.svg", "img/snegurochka.svg"];

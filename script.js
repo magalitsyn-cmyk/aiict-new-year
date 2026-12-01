@@ -748,6 +748,10 @@ let chatMsgs = [];
 let chatLast = null;
 let chatTimer = null;
 let chatBusy = false;
+let chatRx = null;      // курсор журнала реакций
+let chatReply = null;   // сообщение, на которое отвечаем
+let chatActive = null;  // сообщение с открытой панелью действий
+const REACTIONS = ["👍", "❤️", "😂", "🎉", "🎄", "😮", "😢", "🔥"];
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (ts) => new Date(ts).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
 
@@ -755,31 +759,53 @@ async function fetchChat() {
   if (!session || chatBusy) return;
   chatBusy = true;
   try {
-    const r = await api("chat.list", chatLast ? { after: chatLast } : {});
+    const r = await api("chat.list", chatLast ? { after: chatLast, rxAfter: chatRx ?? "" } : {});
+    if (r.rx != null) chatRx = r.rx;
     const known = new Set(chatMsgs.map((m) => m.id));
     const fresh = r.messages.filter((m) => !known.has(m.id));
+    let changed = false;
+    for (const [id, x] of Object.entries(r.reactions || {})) changed = applyReactions(id, x.v, x.list) || changed;
     if (fresh.length) {
       chatMsgs.push(...fresh);
       chatMsgs = chatMsgs.slice(-300);
       chatLast = chatMsgs[chatMsgs.length - 1].id;
-      if (currentView === "chat") renderChat();
-    } else if (!chatMsgs.length && currentView === "chat") renderChat();
+      changed = true;
+    }
+    if (currentView === "chat" && (changed || !chatMsgs.length)) renderChat();
     updateBadge();
   } catch { /* повторим при следующем опросе */ }
   finally { chatBusy = false; }
 }
+// Новое состояние реакций принимаем, только если оно новее известного (опрос может повторять старые)
+function applyReactions(id, v, list) {
+  const m = chatMsgs.find((x) => x.id === id);
+  if (!m || v <= (m.rv || 0)) return false;
+  m.rv = v;
+  m.reactions = list;
+  return true;
+}
+const rxNames = (r) => r.names.length > 5 ? r.names.slice(0, 5).join(", ") + ` и ещё ${r.names.length - 5}` : r.names.join(", ");
 function renderChat() {
   const list = $("#chatList");
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const myId = session.user.id;
   let lastDay = "";
-  list.innerHTML = chatMsgs.length ? chatMsgs.map((m) => {
+  list.innerHTML = chatMsgs.length ? chatMsgs.map((m, i) => {
     const day = fmtDay(m.ts);
     const sep = day !== lastDay ? `<div class="chat-day">${day}</div>` : "";
     lastDay = day;
-    const me = m.uid === session.user.id;
-    return `${sep}<div class="msg ${me ? "me" : ""}">
+    const me = m.uid === myId;
+    const reply = m.reply ? `<button type="button" class="m-reply" data-goto="${esc(m.reply.id)}">
+      <b>${m.reply.uid === myId ? "Вы" : esc(m.reply.name)}</b><span>${esc(m.reply.text)}</span></button>` : "";
+    const rx = (m.reactions || []).length ? `<div class="m-rx">${m.reactions.map((r) =>
+      `<button type="button" class="rx ${r.uids.includes(myId) ? "mine" : ""}" data-e="${r.e}" title="${esc(rxNames(r))}">${r.e}<i>${r.uids.length}</i></button>`).join("")}</div>` : "";
+    return `${sep}<div class="msg ${me ? "me" : ""} ${i === 0 ? "m-first" : ""} ${m.id === chatActive ? "active" : ""}" data-id="${esc(m.id)}">
+      <div class="m-actions" role="toolbar" aria-label="Действия с сообщением">
+        ${REACTIONS.map((e) => `<button type="button" class="ma-e" data-e="${e}" aria-label="Реакция ${e}">${e}</button>`).join("")}
+        <button type="button" class="ma-reply" aria-label="Ответить" title="Ответить">↩</button>
+      </div>
       ${me ? "" : `<div class="m-name">${esc(m.name)}</div>`}
-      <div class="m-text">${esc(m.text)}</div><div class="m-time">${fmtTime(m.ts)}</div></div>`;
+      ${reply}<div class="m-text">${esc(m.text)}</div>${rx}<div class="m-time">${fmtTime(m.ts)}</div></div>`;
   }).join("") : `<p class="muted center">Сообщений пока нет. Напишите первым! 👋</p>`;
   if (nearBottom || !list.dataset.init) { list.scrollTop = list.scrollHeight; list.dataset.init = "1"; }
   markChatSeen();
@@ -802,7 +828,10 @@ function scheduleChat() {
   }, currentView === "chat" ? 4000 : 30000);
 }
 function startChat() { if (API) { fetchChat(); scheduleChat(); } }
-function stopChat() { clearTimeout(chatTimer); chatMsgs = []; chatLast = null; $("#chatList").innerHTML = ""; delete $("#chatList").dataset.init; }
+function stopChat() {
+  clearTimeout(chatTimer); chatMsgs = []; chatLast = null; chatRx = null; chatActive = null; setReply(null);
+  $("#chatList").innerHTML = ""; delete $("#chatList").dataset.init;
+}
 function openChat() {
   renderChat();
   fetchChat();
@@ -811,6 +840,56 @@ function openChat() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && session) fetchChat(); });
 
 const chatInput = $("#chatInput");
+
+// Ответ на сообщение
+function setReply(m) {
+  chatReply = m;
+  $("#chatReply").hidden = !m;
+  if (!m) return;
+  $("#chatReplyName").textContent = m.uid === session?.user?.id ? "Вы" : m.name;
+  $("#chatReplyText").textContent = m.text;
+  chatInput.focus();
+}
+$("#chatReplyCancel").addEventListener("click", () => { setReply(null); chatInput.focus(); });
+
+function setActive(id) {
+  chatActive = id;
+  $$("#chatList .msg.active").forEach((el) => el.classList.remove("active"));
+  if (id) $(`#chatList .msg[data-id="${CSS.escape(id)}"]`)?.classList.add("active");
+}
+async function react(id, emoji) {
+  setActive(null);
+  try {
+    const r = await api("chat.react", { id, emoji });
+    if (applyReactions(r.id, r.rv, r.reactions)) renderChat();
+  } catch (x) { alert(x.message); }
+}
+$("#chatList").addEventListener("click", (e) => {
+  const msgEl = e.target.closest(".msg");
+  const id = msgEl?.dataset.id;
+  const goto = e.target.closest(".m-reply");
+  if (goto) {
+    const el = $(`#chatList .msg[data-id="${CSS.escape(goto.dataset.goto)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+    }
+    return;
+  }
+  const btn = e.target.closest(".rx, .ma-e");
+  if (btn) return react(id, btn.dataset.e);
+  if (e.target.closest(".ma-reply")) { setActive(null); return setReply(chatMsgs.find((m) => m.id === id)); }
+  // Нажатие на сообщение открывает панель реакций и ответа (на телефоне; на компьютере она видна при наведении)
+  if (msgEl && !getSelection().toString()) setActive(chatActive === id ? null : id);
+  else setActive(null);
+});
+$("#chatList").addEventListener("dblclick", (e) => {
+  const id = e.target.closest(".msg")?.dataset.id;
+  if (id && !e.target.closest("button")) { getSelection().removeAllRanges(); setActive(null); setReply(chatMsgs.find((m) => m.id === id)); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && currentView === "chat") { if (chatActive) setActive(null); else if (chatReply) setReply(null); }
+});
 chatInput.addEventListener("input", () => {
   chatInput.style.height = "auto";
   chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";
@@ -828,8 +907,9 @@ $("#chatForm").addEventListener("submit", async (e) => {
   const btn = $("#chatForm .send");
   btn.disabled = true;
   try {
-    await api("chat.send", { text });
+    await api("chat.send", { text, ...(chatReply ? { replyTo: chatReply.id } : {}) });
     chatInput.value = "";
+    setReply(null);
     chatInput.style.height = "auto";
     $("#chatList").dataset.init = "";
     await fetchChat();

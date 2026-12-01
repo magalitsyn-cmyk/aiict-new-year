@@ -133,6 +133,10 @@
     <section class="panel chat">
       <div class="chat-head"><b>Общий чат Центра</b><span class="muted" id="chatHint">Сообщения видят все участники</span></div>
       <div class="chat-list" id="chatList" aria-live="polite"></div>
+      <div class="chat-reply" id="chatReply" hidden>
+        <div class="cr-body"><b id="chatReplyName"></b><span id="chatReplyText"></span></div>
+        <button type="button" class="cr-close" id="chatReplyCancel" aria-label="Отменить ответ">✕</button>
+      </div>
       <form class="chat-form" id="chatForm">
         <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Сообщение…" aria-label="Сообщение"></textarea>
         <button class="send" aria-label="Отправить">➤</button>
