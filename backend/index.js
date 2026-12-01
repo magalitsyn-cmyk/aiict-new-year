@@ -594,6 +594,65 @@ async function chatReact(u, { id, emoji }) {
   return { id: m.sk, rv: m.rv, reactions: reactOut(r) };
 }
 
+/* ===== Доска итогов: виртуальные стикеры «Чем я горжусь в 2026 году» ===== */
+const STICKER_COLORS = ["yellow", "pink", "green", "blue", "orange", "violet"];
+const STICKERS_PER_USER = 10;
+const STICKER_MAX = 280;
+const stickerOut = (s, u, admin) => {
+  const likes = Object.keys(s.likes || {});
+  return { id: s.sk, name: s.name, text: s.text, color: s.color, at: s.at, edited: s.edited || undefined,
+    mine: s.uid === u.sk, canDelete: admin || s.uid === u.sk, likes: likes.length, liked: likes.includes(u.sk) };
+};
+async function stickerList(u) {
+  const all = await store.query("sticker");
+  const admin = isAdmin(u);
+  const stickers = all.sort((a, b) => a.at - b.at).map((s) => stickerOut(s, u, admin));
+  return { stickers, myCount: stickers.filter((s) => s.mine).length, limit: STICKERS_PER_USER,
+    authors: new Set(all.map((s) => s.uid)).size, colors: STICKER_COLORS };
+}
+function stickerInput({ text, color }) {
+  const t = String(text || "").trim().replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n");
+  if (t.length < 2) fail(400, "Напишите, чем вы гордитесь");
+  if (t.length > STICKER_MAX) fail(400, `Стикер длиннее ${STICKER_MAX} символов`);
+  return { text: t, color: STICKER_COLORS.includes(color) ? color : STICKER_COLORS[0] };
+}
+// Новый стикер или правка своего (если передан id)
+async function stickerSave(u, req) {
+  const { text, color } = stickerInput(req);
+  if (req.id) {
+    const s = await store.get("sticker", String(req.id));
+    if (!s) fail(404, "Стикер не найден");
+    if (s.uid !== u.sk) fail(403, "Менять можно только свои стикеры");
+    Object.assign(s, { text, color, edited: Date.now() });
+    await store.put(s);
+    return stickerList(u);
+  }
+  const all = await store.query("sticker");
+  if (all.filter((s) => s.uid === u.sk).length >= STICKERS_PER_USER) fail(400, `Можно приклеить не больше ${STICKERS_PER_USER} стикеров`);
+  const at = Math.max(Date.now(), ...all.map((s) => (s.at || 0) + 1));
+  await store.put({ pk: "sticker", sk: `${String(at).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`,
+    uid: u.sk, name: displayName(u), text, color, likes: {}, at });
+  return stickerList(u);
+}
+async function stickerDelete(u, { id }) {
+  const s = await store.get("sticker", String(id || ""));
+  if (s) {
+    if (s.uid !== u.sk && !isAdmin(u)) fail(403, "Снимать можно только свои стикеры");
+    await store.del("sticker", s.sk);
+  }
+  return stickerList(u);
+}
+// «Горжусь вместе с тобой» — поставить или снять отметку
+async function stickerLike(u, { id }) {
+  const s = await store.get("sticker", String(id || ""));
+  if (!s) fail(404, "Стикер не найден");
+  if (s.uid === u.sk) fail(400, "Свой стикер отмечать нельзя");
+  s.likes = s.likes || {};
+  if (s.likes[u.sk]) delete s.likes[u.sk]; else s.likes[u.sk] = 1;
+  await store.put(s);
+  return stickerList(u);
+}
+
 /* ===== Push-уведомления (Web Push, VAPID) ===== */
 let vapid;
 async function getVapid() {
@@ -687,14 +746,15 @@ async function adminResetPin(admin, { id }) {
   console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
   return { pin, name: displayName(u) };
 }
-// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+// Удаление учётной записи вместе с голосом, письмом, песнями, стикерами, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
+  const [subs, creds, songs, stickers] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.query("sticker")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
+    ...stickers.filter((x) => x.uid === u.sk).map((x) => store.del("sticker", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
@@ -738,6 +798,10 @@ async function route(req, ip) {
     case "photo.add": return photoAdd(u, req);
     case "photo.vote": return photoVote(u, req);
     case "photo.delete": return photoDelete(u, req);
+    case "sticker.list": return stickerList(u);
+    case "sticker.save": return stickerSave(u, req);
+    case "sticker.delete": return stickerDelete(u, req);
+    case "sticker.like": return stickerLike(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "chat.react": return chatReact(u, req);

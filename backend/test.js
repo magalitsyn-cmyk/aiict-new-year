@@ -245,6 +245,28 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
   assert.equal(r.photos[0].votes, 1);
 
+  // Доска итогов: стикеры, правка, отметки, удаление
+  r = await call("sticker.save", { token: ivan, text: " " }); assert.equal(r.status, 400, "пустой стикер");
+  r = await call("sticker.save", { token: ivan, text: "x".repeat(281) }); assert.equal(r.status, 400, "слишком длинный");
+  r = await call("sticker.save", { token: ivan, text: "Запустили <b>модель</b>", color: "pink" });
+  assert.equal(r.stickers.length, 1); assert.equal(r.stickers[0].color, "pink"); assert.equal(r.myCount, 1);
+  const st1 = r.stickers[0].id;
+  r = await call("sticker.save", { token: maria, text: "Выступила на конференции", color: "nope" });
+  assert.equal(r.stickers[1].color, "yellow", "неизвестный цвет заменяется"); assert.equal(r.authors, 2);
+  const st2 = r.stickers[1].id;
+  r = await call("sticker.save", { token: maria, id: st1, text: "Чужой" }); assert.equal(r.status, 403, "чужой не править");
+  r = await call("sticker.save", { token: ivan, id: st1, text: "Запустили модель в прод", color: "green" });
+  assert.equal(r.stickers.length, 2); assert.equal(r.stickers[0].text, "Запустили модель в прод"); assert.ok(r.stickers[0].edited);
+  r = await call("sticker.like", { token: ivan, id: st1 }); assert.equal(r.status, 400, "свой не отметить");
+  r = await call("sticker.like", { token: ivan, id: st2 }); assert.equal(r.stickers[1].likes, 1); assert.equal(r.stickers[1].liked, true);
+  r = await call("sticker.like", { token: oleg, id: st2 }); assert.equal(r.stickers[1].likes, 2); assert.equal(r.stickers[1].liked, true);
+  r = await call("sticker.like", { token: oleg, id: st2 }); assert.equal(r.stickers[1].likes, 1, "повторно — снимает");
+  assert.ok(!JSON.stringify(r).includes("|"), "id пользователей не раскрываются");
+  r = await call("sticker.delete", { token: oleg, id: st2 }); assert.equal(r.status, 403, "чужой стикер не снять");
+  r = await call("sticker.delete", { token: maria, id: st2 }); assert.equal(r.stickers.length, 1, "автор снимает свой");
+  for (let i = 0; i < 9; i++) await call("sticker.save", { token: ivan, text: `Достижение ${i}` });
+  r = await call("sticker.save", { token: ivan, text: "Одиннадцатое" }); assert.equal(r.status, 400, "не больше 10");
+
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
 
