@@ -418,6 +418,119 @@ async function songDelete(u, { id }) {
   return songList(u);
 }
 
+/* ===== Фотоальбом и голосование за лучшее фото ===== */
+// Файлы лежат в публичном бакете сайта (photos/…), список и голоса — в базе.
+// Браузер загружает фото напрямую в Object Storage по подписанной ссылке (SigV4), функция файлы не пропускает через себя.
+const S3_HOST = "storage.yandexcloud.net";
+const PHOTO_BUCKET = process.env.BUCKET || "";
+const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const PHOTOS_PER_USER = 30;
+const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
+
+const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
+// Подписанная ссылка (query-string SigV4, подписан только заголовок host)
+function presign({ method, host, path, expires, accessKey, secretKey, region = "ru-central1", service = "s3", date = new Date() }) {
+  const amzDate = date.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const day = amzDate.slice(0, 8);
+  const scope = `${day}/${region}/${service}/aws4_request`;
+  const q = {
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKey}/${scope}`,
+    "X-Amz-Date": amzDate, "X-Amz-Expires": String(expires), "X-Amz-SignedHeaders": "host",
+  };
+  const query = Object.keys(q).sort().map((k) => `${rfc3986(k)}=${rfc3986(q[k])}`).join("&");
+  const canonPath = path.split("/").map(rfc3986).join("/");
+  const canon = [method, canonPath, query, `host:${host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canon).toString("hex")].join("\n");
+  const kSign = [day, region, service, "aws4_request"].reduce((k, d) => hmac(k, d), "AWS4" + secretKey);
+  return `https://${host}${canonPath}?${query}&X-Amz-Signature=${hmac(kSign, toSign).toString("hex")}`;
+}
+
+// Без бакета (локальный запуск) файлы принимает dev-server по адресу /dev-photos/
+const photoStorage = {
+  local: !PHOTO_BUCKET || !process.env.DB_ACCESS_KEY_ID,
+  publicUrl(key) { return this.local ? `/dev-photos/${key}` : `https://${S3_HOST}/${PHOTO_BUCKET}/${key}`; },
+  signed(method, key, expires = PHOTO_URL_TTL) {
+    if (this.local) return `/dev-photos/${key}`;
+    return presign({ method, host: S3_HOST, path: `/${PHOTO_BUCKET}/${key}`, expires,
+      accessKey: process.env.DB_ACCESS_KEY_ID, secretKey: process.env.DB_SECRET_ACCESS_KEY });
+  },
+  async exists(key) {
+    if (this.local) return (globalThis.__devPhotos || new Map()).has(key);
+    const r = await fetch(this.signed("HEAD", key, 60), { method: "HEAD", signal: AbortSignal.timeout(5000) });
+    return r.ok;
+  },
+  async remove(key) {
+    if (this.local) { globalThis.__devPhotos?.delete(key); return; }
+    await fetch(this.signed("DELETE", key, 60), { method: "DELETE", signal: AbortSignal.timeout(5000) }).catch(() => {});
+  },
+};
+
+async function photoList(u) {
+  const [photos, votes, users] = await Promise.all([store.query("photo"), store.query("photovote"), store.query("user")]);
+  const exists = new Set(users.map((x) => x.sk));
+  const ready = photos.filter((p) => p.ready);
+  const ids = new Set(ready.map((p) => p.sk));
+  const counts = {};
+  let my = null;
+  for (const v of votes) {
+    if (!ids.has(v.photo) || !exists.has(v.sk)) continue;
+    counts[v.photo] = (counts[v.photo] || 0) + 1;
+    if (v.sk === u.sk) my = v.photo;
+  }
+  const admin = isAdmin(u);
+  const list = ready.map((p) => ({
+    id: p.sk, url: photoStorage.publicUrl(p.key), name: p.name, at: p.at, votes: counts[p.sk] || 0,
+    mine: p.uid === u.sk, canDelete: p.uid === u.sk || admin,
+  })).sort((a, b) => b.votes - a.votes || b.at - a.at);
+  return { photos: list, my, voters: votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: PHOTOS_PER_USER };
+}
+
+async function photoUpload(u, { type }) {
+  const ext = PHOTO_TYPES[type];
+  if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
+  // Незавершённые загрузки старше часа не считаются
+  const mine = (await store.query("photo")).filter((p) => p.uid === u.sk && (p.ready || Date.now() - p.at < 3600e3));
+  if (mine.length >= PHOTOS_PER_USER) fail(429, `Можно загрузить не больше ${PHOTOS_PER_USER} фото`);
+  const id = `${String(Date.now()).padStart(13, "0")}-${crypto.randomBytes(4).toString("hex")}`;
+  const key = `photos/${id}.${ext}`;
+  // Черновик: в альбом попадёт после подтверждения загрузки (photo.add)
+  await store.put({ pk: "photo", sk: id, uid: u.sk, name: displayName(u), key, ready: false, at: Date.now() });
+  return { id, url: photoStorage.signed("PUT", key) };
+}
+
+async function photoAdd(u, { id }) {
+  const p = await store.get("photo", String(id || ""));
+  if (!p || p.uid !== u.sk) fail(404, "Фото не найдено");
+  if (!p.ready) {
+    if (!(await photoStorage.exists(p.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
+    p.ready = true;
+    p.at = Date.now();
+    await store.put(p);
+  }
+  return photoList(u);
+}
+
+async function photoVote(u, { id }) {
+  const target = id ? String(id) : null;
+  if (!target) { await store.del("photovote", u.sk); return photoList(u); }
+  const p = await store.get("photo", target);
+  if (!p || !p.ready) fail(404, "Фото не найдено");
+  if (p.uid === u.sk) fail(400, "За своё фото голосовать нельзя");
+  await store.put({ pk: "photovote", sk: u.sk, photo: target, at: Date.now() });
+  return photoList(u);
+}
+
+async function photoDelete(u, { id }) {
+  const p = await store.get("photo", String(id || ""));
+  if (!p) fail(404, "Фото не найдено");
+  if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Удалить фото может только автор или администратор");
+  await photoStorage.remove(p.key);
+  await store.del("photo", p.sk);
+  if (p.uid !== u.sk) console.log(`admin ${u.sk}: deleted photo ${p.sk} of ${p.uid}`);
+  return photoList(u);
+}
+
 /* ===== Чат ===== */
 async function chatList(u, { after }) {
   if (after) return { messages: (await store.query("chat", { after: String(after), limit: 200 })).map(msgOut) };
@@ -536,7 +649,7 @@ async function adminDelete(admin, { id }) {
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
   const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -576,6 +689,11 @@ async function route(req, ip) {
     case "song.lookup": return songLookup(req);
     case "song.add": case "song.set": return songAdd(u, req);
     case "song.delete": return songDelete(u, req);
+    case "photo.list": return photoList(u);
+    case "photo.upload": return photoUpload(u, req);
+    case "photo.add": return photoAdd(u, req);
+    case "photo.vote": return photoVote(u, req);
+    case "photo.delete": return photoDelete(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "push.subscribe": return pushSubscribe(u, req);
@@ -615,4 +733,4 @@ module.exports.handler = async (event) => {
     return { statusCode: e.status || 500, headers: HEADERS, body: JSON.stringify({ error: e instanceof HttpError ? e.message : "Ошибка сервера, попробуйте ещё раз" }) };
   }
 };
-module.exports._internal = { dailyPush, tally };
+module.exports._internal = { dailyPush, tally, presign };

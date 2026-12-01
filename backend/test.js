@@ -195,6 +195,38 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
+  // Подпись ссылок SigV4 — пример из документации AWS (presigned URL, GET test.txt)
+  const { presign } = require("./index.js")._internal;
+  const signed = presign({ method: "GET", host: "examplebucket.s3.amazonaws.com", path: "/test.txt", expires: 86400,
+    accessKey: "AKIAIOSFODNN7EXAMPLE", secretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+    region: "us-east-1", date: new Date("2013-05-24T00:00:00Z") });
+  assert.ok(signed.endsWith("X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"), "подпись SigV4");
+
+  // Фотоальбом: загрузка, голос (один на человека, не за своё фото), удаление
+  globalThis.__devPhotos = new Map();
+  r = await call("photo.upload", { token: ivan, type: "image/gif" }); assert.equal(r.status, 400, "формат проверяется");
+  r = await call("photo.upload", { token: ivan, type: "image/jpeg" }); assert.equal(r.status, 200);
+  const ph1 = r.id; assert.ok(r.url.includes(ph1));
+  r = await call("photo.add", { token: ivan, id: ph1 }); assert.equal(r.status, 400, "без файла в альбом не попадает");
+  r = await call("photo.list", { token: maria }); assert.equal(r.photos.length, 0, "черновик не виден");
+  globalThis.__devPhotos.set(`photos/${ph1}.jpg`, {});
+  r = await call("photo.add", { token: maria, id: ph1 }); assert.equal(r.status, 404, "чужое фото подтвердить нельзя");
+  r = await call("photo.add", { token: ivan, id: ph1 }); assert.equal(r.photos.length, 1); assert.equal(r.photos[0].name, "Иванов Иван");
+  const ph2 = (await call("photo.upload", { token: maria, type: "image/png" })).id;
+  globalThis.__devPhotos.set(`photos/${ph2}.png`, {});
+  await call("photo.add", { token: maria, id: ph2 });
+  r = await call("photo.vote", { token: ivan, id: ph1 }); assert.equal(r.status, 400, "за своё фото нельзя");
+  r = await call("photo.vote", { token: ivan, id: ph2 }); assert.equal(r.my, ph2);
+  r = await call("photo.vote", { token: oleg, id: ph2 });
+  r = await call("photo.vote", { token: oleg, id: ph1 }); assert.equal(r.my, ph1, "голос можно перенести");
+  assert.deepEqual(r.photos.map((p) => p.votes), [1, 1], "по голосу у каждого фото");
+  assert.equal(r.voters, 2);
+  r = await call("photo.delete", { token: oleg, id: ph2 }); assert.equal(r.status, 403, "чужое фото не удалить");
+  r = await call("photo.delete", { token: maria, id: ph2 }); assert.equal(r.photos.length, 1, "автор удаляет своё");
+  assert.ok(!globalThis.__devPhotos.has(`photos/${ph2}.png`), "файл удалён");
+  r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
+  assert.equal(r.photos[0].votes, 1);
+
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
 

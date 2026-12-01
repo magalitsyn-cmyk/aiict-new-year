@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню" };
+const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +272,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -283,6 +283,7 @@ function showView(v) {
   $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
   document.body.dataset.view = v;
   if (v === "playlist") loadPlaylist();
+  if (v === "photos") loadPhotos();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
@@ -580,6 +581,114 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
     try { plState = await api("song.add", { title, url }); renderPlaylist("✓ Песня добавлена. Можно добавить ещё!"); }
     catch (x) { renderPlaylist(x.message, true, { title, url }); }
   });
+}
+
+/* ===== Фотоальбом и голосование ===== */
+let phState = null;
+let phBusy = false;
+const MAX_SIDE = 2560;
+
+async function loadPhotos() {
+  const body = $("#photosBody");
+  if (!phState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { phState = await api("photo.list"); renderPhotos(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+
+function renderPhotos(msg = "", isErr = false) {
+  const { photos, my, voters } = phState;
+  const n = photos.length;
+  const top = Math.max(0, ...photos.map((p) => p.votes));
+  const mineCount = photos.filter((p) => p.mine).length;
+  $("#photosBody").innerHTML = `
+    <section class="panel upload-panel">
+      <label class="btn upload ${phBusy ? "busy" : ""}">${phBusy ? "⏳ Загрузка…" : "⬆️ Загрузить готовые фото"}
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple id="photoInput" hidden ${phBusy ? "disabled" : ""}>
+      </label>
+      <p class="muted small">${mineCount ? `Вы загрузили ${mineCount} ${plural(mineCount, ["фото", "фото", "фото"])}. ` : ""}Можно выбрать сразу несколько снимков.</p>
+      <p class="${isErr ? "error" : "ok"}" role="status" id="photoStatus">${msg}</p>
+    </section>
+
+    <div class="list-head">
+      <h2>В альбоме ${n} фото</h2>
+      ${voters ? `<span class="muted small">${voters} ${plural(voters, ["голос", "голоса", "голосов"])}</span>` : ""}
+    </div>
+    ${n ? `<div class="gallery">${photos.map((p) => {
+      const leader = top > 0 && p.votes === top;
+      const voted = p.id === my;
+      return `<figure class="${leader ? "leader" : ""} ${p.mine ? "mine" : ""}">
+        <a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Фото: ${esc(p.name)}" loading="lazy"></a>
+        ${leader ? `<span class="crown" title="Лидер голосования">🏆</span>` : ""}
+        ${p.canDelete ? `<button class="ph-del" data-ph-del="${esc(p.id)}" aria-label="Удалить фото">✕</button>` : ""}
+        <figcaption>
+          <span class="ph-name">${esc(p.name)}${p.mine ? " (вы)" : ""}</span>
+          <button class="ph-vote ${voted ? "on" : ""}" data-ph-vote="${esc(p.id)}" ${p.mine ? "disabled title=\"Своё фото\"" : ""}
+            aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"} ${p.votes}</button>
+        </figcaption>
+      </figure>`;
+    }).join("")}</div>` : `<p class="muted center">Альбом пока пуст — загрузите первое фото!</p>`}`;
+
+  $("#photoInput").addEventListener("change", (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    if (files.length) uploadPhotos(files);
+  });
+  $$("[data-ph-vote]").forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.phVote;
+    b.disabled = true;
+    try { phState = await api("photo.vote", { id: id === phState.my ? null : id }); renderPhotos(phState.my ? "♥ Голос учтён" : "Голос убран"); }
+    catch (x) { renderPhotos(x.message, true); }
+  }));
+  $$("[data-ph-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Удалить это фото из альбома?")) return;
+    try { phState = await api("photo.delete", { id: b.dataset.phDel }); renderPhotos("Фото удалено"); }
+    catch (x) { renderPhotos(x.message, true); }
+  }));
+}
+
+// Большие снимки уменьшаем до 2560 px по длинной стороне; HEIC и др. переводим в JPEG
+async function prepareImage(file) {
+  const web = /^image\/(jpeg|png|webp)$/.test(file.type);
+  let bmp = null;
+  try { bmp = await createImageBitmap(file); } catch { /* формат не читается браузером */ }
+  if (!bmp) {
+    if (web) return file;
+    throw new Error("формат не поддерживается — сохраните как JPG или PNG");
+  }
+  const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+  if (web && scale === 1 && file.size < 4e6) return file;
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("не удалось обработать"))), "image/jpeg", 0.9));
+}
+
+async function uploadPhotos(files) {
+  phBusy = true;
+  renderPhotos();
+  let done = 0;
+  const errors = [];
+  for (const [i, file] of files.entries()) {
+    $("#photoStatus").textContent = `Загружаю ${i + 1} из ${files.length}…`;
+    try {
+      const blob = await prepareImage(file);
+      const type = blob.type || "image/jpeg";
+      const { id, url } = await api("photo.upload", { type });
+      let res;
+      try { res = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": type } }); }
+      catch { throw new Error("нет связи с хранилищем"); }
+      if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
+      phState = await api("photo.add", { id });
+      done++;
+    } catch (e) {
+      errors.push(`${file.name}: ${e.message}`);
+      if (e.status === 429) break;
+    }
+  }
+  phBusy = false;
+  if (!errors.length) renderPhotos(`✓ Загружено: ${done} ${plural(done, ["фото", "фото", "фото"])}`);
+  else renderPhotos(`Загружено ${done} из ${files.length}. Не получилось — ${errors.join("; ")}`, true);
 }
 
 /* ===== Ящик Деда Мороза ===== */

@@ -61,7 +61,8 @@ jobs:
           if [ -n "${API_URL:-}" ]; then
             echo "window.AIICT_API = \"$API_URL\";" > dist/config.js
           fi
-          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete \
+          # photos/ — фотоальбом участников, при деплое не трогаем
+          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete --exclude "photos/*" \
             --cache-control "public, max-age=300"
           # Страница, настройки и service worker — без кэша, чтобы обновления приходили сразу
           for f in index.html sw.js config.js; do
@@ -69,6 +70,15 @@ jobs:
           done
           aws s3 cp dist/manifest.webmanifest "s3://$BUCKET/manifest.webmanifest" --endpoint-url "$ENDPOINT" \
             --content-type "application/manifest+json" --cache-control "public, max-age=300"
+
+      - name: CORS для загрузки фото
+        run: |
+          cat > cors.json <<EOF
+          {"CORSRules": [{"AllowedOrigins": ["https://$BUCKET.website.yandexcloud.net", "http://localhost:8787"],
+            "AllowedMethods": ["GET", "PUT", "HEAD"], "AllowedHeaders": ["*"], "MaxAgeSeconds": 3600}]}
+          EOF
+          aws s3api put-bucket-cors --bucket "$BUCKET" --endpoint-url "$ENDPOINT" --cors-configuration file://cors.json \
+            || echo "::warning::Не удалось настроить CORS — загрузка фото может не работать"
 
       - name: Проверка сайта
         run: |

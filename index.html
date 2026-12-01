@@ -30,6 +30,7 @@
     <nav class="topnav" aria-label="Разделы">
       <a href="#calendar" data-view="calendar">🗓️ Календарь</a>
       <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
+      <a href="#photos" data-view="photos" data-api>📸 Фото</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
@@ -84,6 +85,18 @@
         <p class="muted small">Как взять ссылку: откройте песню в Яндекс Музыке → «Поделиться» → «Скопировать ссылку».</p>
       </section>
       <div id="playlistBody"></div>
+    </div>
+  </div>
+
+  <!-- Фотоальбом -->
+  <div class="view" id="view-photos" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">📸 День фотографий</h2>
+        <p>Делаем индивидуальные и групповые фото, обрабатываем их <b>ИИ</b> и загружаем готовые снимки в общий альбом.</p>
+        <p class="muted small">Голосуйте ♡ за самое понравившееся фото: один голос на человека, его можно перенести. За своё фото голосовать нельзя.</p>
+      </section>
+      <div id="photosBody"></div>
     </div>
   </div>
 
@@ -202,6 +215,7 @@
   <nav class="tabbar" aria-label="Разделы">
     <a href="#calendar" data-view="calendar"><span>🗓️</span>Календарь</a>
     <a href="#playlist" data-view="playlist" data-api><span>🎶</span>Плейлист</a>
+    <a href="#photos" data-view="photos" data-api><span>📸</span>Фото</a>
     <a href="#vote" data-view="vote" data-api><span>🗳️</span>Выборы</a>
     <a href="#mail" data-view="mail" data-api><span>✉️</span>Ящик</a>
     <a href="#chat" data-view="chat" data-api><span>💬<i class="badge" hidden></i></span>Чат</a>
