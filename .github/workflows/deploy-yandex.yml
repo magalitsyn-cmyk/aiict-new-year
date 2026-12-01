@@ -21,7 +21,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Проверка секретов
         run: |
@@ -29,6 +29,14 @@ jobs:
             echo "::error::Не заданы секреты YC_ACCESS_KEY_ID и YC_SECRET_ACCESS_KEY"
             exit 1
           fi
+          # Убираем случайные пробелы и переносы строк, попавшие при копировании
+          id=$(printf %s "$AWS_ACCESS_KEY_ID" | tr -d '[:space:]')
+          key=$(printf %s "$AWS_SECRET_ACCESS_KEY" | tr -d '[:space:]')
+          echo "Длина ID ключа: ${#id} (обычно 25, начинается с YCAJ: $([[ $id == YCAJ* ]] && echo да || echo нет))"
+          echo "Длина секретного ключа: ${#key} (обычно 40)"
+          echo "::add-mask::$key"
+          echo "AWS_ACCESS_KEY_ID=$id" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=$key" >> "$GITHUB_ENV"
 
       - name: Проверка доступа к бакету
         run: aws s3 ls "s3://$BUCKET" --endpoint-url "$ENDPOINT"
