@@ -6,6 +6,7 @@ const webpush = require("web-push");
 const D = require("./data.js");
 const store = require("./store.js");
 const { santaReply } = require("./santa.js");
+const sealer = require("./seal.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -312,12 +313,13 @@ async function letterGet(u) {
 // Если подключена нейросеть (Claude по подписке через GitHub Actions, см. .github/workflows/santa-replies.yml),
 // ответ пишет она; пока ответа нет — «Дед Мороз пишет ответ», а если он так и не пришёл — ответ из шаблонов.
 const SANTA_SECRET = process.env.SANTA_SECRET || "";
-const AI_WAIT = 3 * 3600 * 1000; // сколько ждём ответа нейросети, прежде чем показать шаблонный
+const AI_WAIT = 4 * 3600 * 1000; // сколько ждём ответа Claude, прежде чем показать шаблонный (Claude заходит раз в 2 часа)
 const letterName = (l) => (l.signed ? l.first || String(l.name || "").split(" ").pop() : null);
 // Отпечаток письма: ответ нейросети действителен, пока не изменились текст, подпись или имя
 const letterHash = (l) => crypto.createHash("sha256").update(JSON.stringify([l.text, letterName(l)])).digest("hex").slice(0, 32);
-// «Пишет ответ» показываем, только если GitHub Actions заходил за письмами в последний час — иначе сразу шаблон
-const aiAlive = async () => !!SANTA_SECRET && Date.now() - ((await store.get("config", "santa"))?.at || 0) < 3600 * 1000;
+// «Пишет ответ» показываем, только если за письмами заходили в последние 3 часа (Claude ходит раз в 2 часа
+// днём) — иначе, например ночью, сразу шаблон; ответ Claude потом его заменит
+const aiAlive = async () => !!SANTA_SECRET && Date.now() - ((await store.get("config", "santa"))?.at || 0) < 3 * 3600 * 1000;
 function replyTo(l, alive = false) {
   if (l.ai && l.aiFor === letterHash(l)) return { reply: l.ai, by: "ai" };
   if (alive && !lettersOpen() && Date.now() - (l.at || 0) < AI_WAIT) return { reply: null, pending: true };
@@ -732,20 +734,41 @@ function requireSanta(req) {
   const a = Buffer.from(String(req.secret || "")), b = Buffer.from(SANTA_SECRET);
   if (!SANTA_SECRET || a.length !== b.length || !crypto.timingSafeEqual(a, b)) fail(403, "Нет доступа");
 }
+// Ключи сервера для конвертов (см. seal.js): закрытый живёт только в базе
+let santaKeys;
+async function getSantaKeys() {
+  if (santaKeys) return santaKeys;
+  if (!(await store.get("config", "santakey"))) {
+    const k = sealer.keygen();
+    try { await store.put({ pk: "config", sk: "santakey", ...k }, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
+  }
+  santaKeys = await store.get("config", "santakey");
+  return santaKeys;
+}
 const letterRef = (l) => crypto.createHmac("sha256", SANTA_SECRET).update("letter:" + l.sk).digest("hex").slice(0, 24);
 async function santaPending(req) {
   requireSanta(req);
   await store.put({ pk: "config", sk: "santa", at: Date.now() });
   const all = await store.query("letter");
   const todo = all.filter((l) => !(l.ai && l.aiFor === letterHash(l))).sort((a, b) => (a.at || 0) - (b.at || 0));
-  return { total: all.length, letters: todo.slice(0, Math.min(Number(req.limit) || 20, 50))
-    .map((l) => ({ id: letterRef(l), hash: letterHash(l), text: l.text, name: letterName(l) })) };
+  const letters = todo.slice(0, Math.min(Number(req.limit) || 20, 50))
+    .map((l) => ({ id: letterRef(l), hash: letterHash(l), text: l.text, name: letterName(l) }));
+  if (!req.pubkey) return { total: all.length, letters };
+  // Через GitHub (публичные логи) — только конверт, открыть который может тот, кто прислал pubkey.
+  // Ответы он запечатает открытым ключом сервера (serverKey) и вернёт в santa.save как sealed.
+  let sealed;
+  try { sealed = sealer.seal({ letters }, req.pubkey); } catch { fail(400, "Неверный открытый ключ"); }
+  return { total: all.length, waiting: letters.length, sealed, serverKey: (await getSantaKeys()).publicKey };
 }
 async function santaSave(req) {
   requireSanta(req);
+  let replies = req.replies;
+  if (req.sealed) {
+    try { replies = sealer.open(req.sealed, (await getSantaKeys()).privateKey).replies; } catch { fail(400, "Не удалось открыть конверт с ответами"); }
+  }
   const byRef = new Map((await store.query("letter")).map((l) => [letterRef(l), l]));
   let saved = 0;
-  for (const r of (Array.isArray(req.replies) ? req.replies : []).slice(0, 50)) {
+  for (const r of (Array.isArray(replies) ? replies : []).slice(0, 50)) {
     const l = byRef.get(String(r.id));
     const text = String(r.reply || "").trim().slice(0, 3000);
     // Письмо могли изменить, пока нейросеть думала: такой ответ уже не подходит

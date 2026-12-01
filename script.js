@@ -793,7 +793,7 @@ function renderMail(msg = "", isErr = false) {
     ${my?.pending ? `<section class="panel letter santa-reply" id="santaReply">
       <p class="l-num">🎅 Ответ Деда Мороза</p>
       <p class="l-text">Дед Мороз читает письмо и пишет ответ… ✍️</p>
-      <p class="muted small">Обычно это занимает 10–30 минут. Загляните в ящик чуть позже.</p>
+      <p class="muted small">Дед Мороз разбирает почту раз в пару часов. Загляните в ящик чуть позже.</p>
     </section>` : ""}
     ${my?.reply ? `<section class="panel letter santa-reply" id="santaReply">
       <p class="l-num">🎅 Ответ Деда Мороза</p>

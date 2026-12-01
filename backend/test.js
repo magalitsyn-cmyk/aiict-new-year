@@ -119,6 +119,19 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("letter.set", { token: maria, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "вернули текст — вернулся ответ");
   r = await call("santa.pending", { secret: "test-santa-secret" }); assert.equal(r.letters.length, 1, "ждёт ответа только письмо Ивана");
 
+  // Конверты: через публичный GitHub письма и ответы ходят только шифротекстом
+  const sealer = require("./seal.js");
+  const sess = sealer.keygen();
+  r = await call("santa.pending", { secret: "test-santa-secret", pubkey: sess.publicKey });
+  assert.equal(r.letters, undefined, "без открытого текста"); assert.ok(!JSON.stringify(r).includes("GPU"));
+  const opened = sealer.open(r.sealed, sess.privateKey).letters;
+  assert.equal(opened.length, 1); assert.ok(opened[0].text.includes("GPU"));
+  r = await call("santa.pending", { secret: "test-santa-secret", pubkey: "bm90LWEta2V5" }); assert.equal(r.status, 400);
+  const env = sealer.seal({ replies: [{ id: opened[0].id, hash: opened[0].hash, reply: "Здравствуй, Иван! Видеокарту везут олени.\n\nТвой Дед Мороз 🎅" }] }, (await call("santa.pending", { secret: "test-santa-secret", pubkey: sess.publicKey })).serverKey);
+  r = await call("santa.save", { secret: "test-santa-secret", sealed: "e30=" }); assert.equal(r.status, 400, "битый конверт");
+  r = await call("santa.save", { secret: "test-santa-secret", sealed: env }); assert.equal(r.saved, 1);
+  r = await call("letter.get", { token: ivan }); assert.ok(r.my.reply.includes("Видеокарту везут олени"));
+
   // Плейлист: API Яндекс Музыки подменяем
   const realFetch = global.fetch;
   global.fetch = async (u) => {

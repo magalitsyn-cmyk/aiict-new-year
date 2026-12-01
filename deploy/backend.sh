@@ -47,7 +47,7 @@ FID=$(yc serverless function get --name "$FN" --format json | jq -r .id)
 
 PKG="$RUNNER_TEMP/fn"
 rm -rf "$PKG" && mkdir -p "$PKG"
-cp backend/index.js backend/store.js backend/santa.js backend/package.json "$PKG/"
+cp backend/index.js backend/store.js backend/santa.js backend/seal.js backend/package.json "$PKG/"
 cp data.js "$PKG/data.js"
 (cd "$PKG" && zip -qr ../fn.zip .)
 
