@@ -1129,3 +1129,71 @@ if (API) {
 } else {
   showView("calendar");
 }
+
+/* ===== Обновление жестом «потянуть вниз» ===== */
+(function pullToRefresh() {
+  const THRESHOLD = 70, MAX = 110;
+  const el = document.createElement("div");
+  el.className = "ptr";
+  el.setAttribute("aria-hidden", "true");
+  el.innerHTML = '<span class="ptr-icon">↓</span>';
+  document.body.appendChild(el);
+  const icon = el.firstChild;
+  let startY = null, startX = 0, dist = 0, pulling = false, busy = false;
+
+  const scrolledInside = (node) => {
+    for (; node && node !== document.body; node = node.parentElement)
+      if (node.scrollTop > 0) return true;
+    return false;
+  };
+  const set = (d) => {
+    el.style.transform = `translate(-50%, ${d - 50}px)`;
+    el.style.opacity = Math.min(1, d / THRESHOLD);
+    icon.style.transform = `rotate(${d >= THRESHOLD ? 180 : d * 2}deg)`;
+    el.classList.toggle("ready", d >= THRESHOLD);
+  };
+  const reset = () => {
+    el.classList.add("anim");
+    set(0);
+    setTimeout(() => el.classList.remove("anim"), 250);
+  };
+
+  addEventListener("touchstart", (e) => {
+    if (busy || e.touches.length !== 1 || scrollY > 0 || document.querySelector("dialog[open]")
+      || scrolledInside(e.target)) { startY = null; return; }
+    startY = e.touches[0].clientY;
+    startX = e.touches[0].clientX;
+    dist = 0; pulling = false;
+  }, { passive: true });
+
+  addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY, dx = e.touches[0].clientX - startX;
+    if (!pulling) {
+      if (dy < 8 || Math.abs(dx) > dy || scrollY > 0) { if (dy < 0 || Math.abs(dx) > 8) startY = null; return; }
+      pulling = true;
+      el.classList.remove("anim");
+    }
+    e.preventDefault();
+    dist = Math.min(MAX, (dy - 8) * 0.5);
+    set(dist);
+  }, { passive: false });
+
+  const end = async () => {
+    if (startY === null) return;
+    startY = null;
+    if (!pulling) return;
+    pulling = false;
+    if (dist < THRESHOLD) { reset(); return; }
+    busy = true;
+    el.classList.add("anim", "loading");
+    set(THRESHOLD);
+    try {
+      const reg = "serviceWorker" in navigator && await navigator.serviceWorker.getRegistration();
+      if (reg) await Promise.race([reg.update(), new Promise((r) => setTimeout(r, 3000))]);
+    } catch {}
+    location.reload();
+  };
+  addEventListener("touchend", end);
+  addEventListener("touchcancel", () => { if (startY !== null && pulling) reset(); startY = null; pulling = false; });
+})();
