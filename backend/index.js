@@ -532,22 +532,66 @@ async function photoDelete(u, { id }) {
 }
 
 /* ===== Чат ===== */
-async function chatList(u, { after }) {
-  if (after) return { messages: (await store.query("chat", { after: String(after), limit: 200 })).map(msgOut) };
-  const last = await store.query("chat", { desc: true, limit: 100 });
-  return { messages: last.reverse().map(msgOut) };
-}
-const msgOut = (m) => ({ id: m.sk, uid: m.uid, name: m.name, text: m.text, ts: m.ts });
+// Реакции хранятся в самом сообщении ({ "👍": { uid: имя } }), а каждое изменение
+// пишется в журнал chatrx — по нему клиенты при опросе узнают о новых реакциях на старые сообщения.
+const REACTIONS = ["👍", "❤️", "😂", "🎉", "🎄", "😮", "😢", "🔥"];
+const rxOverlap = (c) => String(Math.max(0, (parseInt(String(c).slice(0, 13), 10) || 0) - 5000)).padStart(13, "0");
+async function rxCursor() { return (await store.query("chatrx", { desc: true, limit: 1 }))[0]?.sk || ""; }
 
-async function chatSend(u, { text }) {
+async function chatList(u, { after, rxAfter }) {
+  if (after) {
+    const [messages, rx] = await Promise.all([
+      store.query("chat", { after: String(after), limit: 200 }),
+      // С перекрытием в 5 секунд: запись, сделанная в ту же миллисекунду, что и курсор, не потеряется
+      rxAfter != null ? store.query("chatrx", { after: rxOverlap(rxAfter), limit: 500 }) : [],
+    ]);
+    // Последнее состояние реакций по каждому сообщению (по номеру версии — порядок внутри миллисекунды случайный)
+    const latest = {};
+    for (const r of rx) if (!latest[r.msg] || (r.v || 0) > (latest[r.msg].v || 0)) latest[r.msg] = r;
+    const reactions = {};
+    for (const r of Object.values(latest)) reactions[r.msg] = { v: r.v || 0, list: reactOut(r.reactions) };
+    return { messages: messages.map(msgOut), reactions, rx: rx.length ? rx[rx.length - 1].sk : rxAfter ?? (await rxCursor()) };
+  }
+  const [last, rx] = await Promise.all([store.query("chat", { desc: true, limit: 100 }), rxCursor()]);
+  return { messages: last.reverse().map(msgOut), reactions: {}, rx };
+}
+const reactOut = (r) => Object.entries(r || {}).filter(([, who]) => Object.keys(who).length)
+  .map(([e, who]) => ({ e, uids: Object.keys(who), names: Object.values(who) }));
+const msgOut = (m) => ({ id: m.sk, uid: m.uid, name: m.name, text: m.text, ts: m.ts,
+  ...(m.reply ? { reply: m.reply } : {}), rv: m.rv || 0, reactions: reactOut(m.reactions) });
+
+async function chatSend(u, { text, replyTo }) {
   const t = String(text || "").trim();
   if (!t) fail(400, "Пустое сообщение");
   if (t.length > 1000) fail(400, "Сообщение длиннее 1000 символов");
+  let reply;
+  if (replyTo) {
+    const o = await store.get("chat", String(replyTo));
+    if (!o) fail(404, "Сообщение, на которое вы отвечаете, не найдено");
+    reply = { id: o.sk, uid: o.uid, name: o.name, text: o.text.length > 120 ? o.text.slice(0, 119) + "…" : o.text };
+  }
   const ts = Date.now();
-  const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: displayName(u), text: t, ts };
+  const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: displayName(u), text: t, ts, ...(reply ? { reply } : {}) };
   await store.put(m);
-  await sendPush((s) => s.chat && s.uid !== u.sk, { title: `💬 ${m.name}`, body: t.slice(0, 140), tag: "chat", url: SITE + "#chat" });
+  await sendPush((s) => s.chat && s.uid !== u.sk, { title: `💬 ${m.name}${reply ? ` → ${reply.name}` : ""}`, body: t.slice(0, 140), tag: "chat", url: SITE + "#chat" });
   return { message: msgOut(m) };
+}
+
+// Поставить или снять реакцию (повторное нажатие снимает)
+async function chatReact(u, { id, emoji }) {
+  if (!REACTIONS.includes(emoji)) fail(400, "Такой реакции нет");
+  const m = await store.get("chat", String(id || ""));
+  if (!m) fail(404, "Сообщение не найдено");
+  const r = m.reactions || {};
+  const who = r[emoji] || {};
+  if (who[u.sk]) delete who[u.sk]; else who[u.sk] = displayName(u);
+  if (Object.keys(who).length) r[emoji] = who; else delete r[emoji];
+  m.reactions = r;
+  m.rv = (m.rv || 0) + 1;
+  await store.put(m);
+  const ts = Date.now();
+  await store.put({ pk: "chatrx", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, msg: m.sk, v: m.rv, reactions: r, ts });
+  return { id: m.sk, rv: m.rv, reactions: reactOut(r) };
 }
 
 /* ===== Push-уведомления (Web Push, VAPID) ===== */
@@ -696,6 +740,7 @@ async function route(req, ip) {
     case "photo.delete": return photoDelete(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
+    case "chat.react": return chatReact(u, req);
     case "push.subscribe": return pushSubscribe(u, req);
     case "push.unsubscribe": return pushUnsubscribe(u, req);
     case "passkey.options": return passkeyOptions(u);
