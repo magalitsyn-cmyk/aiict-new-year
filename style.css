@@ -102,7 +102,20 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .day .date b { display: block; font-size: 1.4rem; line-height: 1.1; }
 .day .date small { color: var(--muted); font-size: .72rem; text-transform: uppercase; }
 .day .title { font-weight: 600; }
-.day .title span { margin-right: 6px; }
+.day .title .t-icon { margin-right: 6px; }
+.chars { display: inline-flex; align-items: flex-end; gap: 2px; vertical-align: bottom; }
+.t-icon.chars img { height: 1.6em; }
+.big-emoji.chars, .s-emoji.chars { display: flex; }
+.big-emoji.chars img { height: 96px; }
+.s-emoji.chars img { height: 120px; }
+
+/* Приветствие от Деда Мороза и Снегурочки */
+.greet { display: grid; grid-template-columns: auto 1fr auto; align-items: end; gap: 10px; padding: 12px 12px 0; overflow: hidden;
+  background: linear-gradient(160deg, rgba(124, 196, 255, .14), var(--card) 70%); }
+.greet img { height: 112px; display: block; }
+.greet div { align-self: center; padding-bottom: 12px; text-align: center; }
+.greet b { display: block; color: var(--gold); font-size: .85rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+.greet p { font-size: .95rem; }
 .day .teaser { color: var(--muted); font-size: .88rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .day .mark { font-size: 1.2rem; min-width: 24px; text-align: center; }
 

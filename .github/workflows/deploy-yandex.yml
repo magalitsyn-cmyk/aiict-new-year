@@ -44,7 +44,7 @@ jobs:
       - name: Загрузка сайта
         run: |
           mkdir -p dist
-          cp -r index.html style.css script.js sw.js manifest.webmanifest icons dist/
+          cp -r index.html style.css script.js sw.js manifest.webmanifest icons img dist/
           aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete \
             --cache-control "public, max-age=300"
           # Страница и service worker — без кэша, чтобы обновления приходили сразу
