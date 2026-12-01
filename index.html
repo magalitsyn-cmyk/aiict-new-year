@@ -14,9 +14,58 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <style>
+    /* Экран загрузки: встроен в HTML, чтобы показаться мгновенно */
+    html, body { background: #0b1026; }
+    .splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+      background: radial-gradient(ellipse at top, #1b2a5e, #0b1026 60%) #0b1026; color: #eef2ff;
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; transition: opacity .35s ease, visibility .35s; }
+    .splash.is-done { opacity: 0; visibility: hidden; }
+    .splash svg { width: 120px; height: 120px; border-radius: 26px; box-shadow: 0 12px 40px rgba(124, 196, 255, .25); animation: splash-pulse 1.6s ease-in-out infinite; }
+    .splash .splash-star { transform-origin: 256px 126px; animation: splash-spin 2.4s linear infinite; }
+    .splash b { font-size: 1.1rem; letter-spacing: .02em; }
+    .splash small { color: #a9b2d6; }
+    .splash-dots { display: flex; gap: 8px; }
+    .splash-dots i { width: 8px; height: 8px; border-radius: 50%; background: #7cc4ff; animation: splash-dot 1.2s ease-in-out infinite; }
+    .splash-dots i:nth-child(2) { animation-delay: .2s; }
+    .splash-dots i:nth-child(3) { animation-delay: .4s; }
+    @keyframes splash-pulse { 50% { transform: scale(1.06); } }
+    @keyframes splash-spin { to { transform: rotate(360deg); } }
+    @keyframes splash-dot { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
+    @media (prefers-reduced-motion: reduce) { .splash svg, .splash .splash-star, .splash-dots i { animation: none; } }
+  </style>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="splash" id="splash" role="status" aria-label="Загрузка">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient id="splash-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#1b2a5e"/><stop offset="1" stop-color="#0b1026"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill="url(#splash-bg)"/>
+      <!-- Ёлка из «нейросети»: узлы и связи -->
+      <g stroke="#7cc4ff" stroke-width="10" stroke-linecap="round" opacity=".8">
+        <line x1="256" y1="140" x2="196" y2="230"/><line x1="256" y1="140" x2="316" y2="230"/>
+        <line x1="196" y1="230" x2="316" y2="230"/>
+        <line x1="196" y1="230" x2="146" y2="330"/><line x1="196" y1="230" x2="256" y2="330"/>
+        <line x1="316" y1="230" x2="256" y2="330"/><line x1="316" y1="230" x2="366" y2="330"/>
+        <line x1="146" y1="330" x2="366" y2="330"/>
+        <line x1="256" y1="330" x2="256" y2="400"/>
+      </g>
+      <g fill="#eef2ff">
+        <circle cx="196" cy="230" r="20"/><circle cx="316" cy="230" r="20"/>
+        <circle cx="146" cy="330" r="20"/><circle cx="256" cy="330" r="20"/><circle cx="366" cy="330" r="20"/>
+      </g>
+      <circle cx="256" cy="330" r="20" fill="#ff9f43"/>
+      <rect x="226" y="392" width="60" height="34" rx="8" fill="#ff9f43"/>
+      <path class="splash-star" d="M256 74l15 31 34 5-25 24 6 34-30-16-30 16 6-34-25-24 34-5z" fill="#ffd479"/>
+    </svg>
+    <b>Адвент-календарь ИИЦТ</b>
+    <div class="splash-dots"><i></i><i></i><i></i></div>
+    <small>Загружаем…</small>
+  </div>
   <canvas id="snow" aria-hidden="true"></canvas>
 
   <header class="top">
@@ -252,5 +301,7 @@
   <script src="config.js"></script>
   <script src="data.js"></script>
   <script src="script.js"></script>
+  <!-- Подстраховка: не оставлять экран загрузки, даже если скрипт упал -->
+  <script>addEventListener("load", () => { const s = document.getElementById("splash"); if (s) s.classList.add("is-done"); });</script>
 </body>
 </html>

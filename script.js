@@ -1016,3 +1016,10 @@ if (API) {
 } else {
   showView("calendar");
 }
+
+// Убираем экран загрузки
+const splash = $("#splash");
+if (splash) {
+  splash.classList.add("is-done");
+  setTimeout(() => splash.remove(), 400);
+}

@@ -1,5 +1,7 @@
 // Офлайн-режим: сначала сеть, при её отсутствии — кэш
-const CACHE = "aiict-advent-v6-pl2";
+const CACHE = "aiict-advent-v7-splash";
+// Если сеть не ответила за это время — отдаём закэшированную версию, а не ждём
+const NET_TIMEOUT = 3000;
 const ASSETS = ["./", "index.html", "style.css", "script.js", "data.js", "config.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
   "img/ded-moroz.svg", "img/snegurochka.svg"];
@@ -15,11 +17,18 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
+  const net = fetch(req).then((res) => {
+    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+    return res;
+  });
+  const cached = () => caches.match(req, { ignoreSearch: true });
+  // Медленная сеть: через NET_TIMEOUT берём кэш (если он есть), ответ сети всё равно обновит кэш
+  const slow = new Promise((resolve) => setTimeout(resolve, NET_TIMEOUT)).then(cached)
+    .then((r) => r || net);
+  e.waitUntil(net.catch(() => {}));
   e.respondWith(
-    fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-      return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
+    Promise.race([net, slow])
+      .catch(() => cached().then((r) => r || caches.match("index.html")))
   );
 });
 
