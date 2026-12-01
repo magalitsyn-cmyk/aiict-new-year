@@ -10,6 +10,11 @@ on:
     # Каждые 10 минут с 1 по 29 декабря (UTC). Писать и менять письма можно до 28 декабря включительно.
     - cron: "*/10 * 1-29 12 *"
   workflow_dispatch:
+    inputs:
+      test_letter:
+        description: "Тестовое письмо: Дед Мороз ответит в лог, на сайт ничего не записывается"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Ответы на новые письма
@@ -36,3 +41,4 @@ jobs:
           BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
           SANTA_MODEL: ${{ vars.SANTA_MODEL || 'openai/gpt-4.1-mini' }}
           API_URL: ${{ vars.AIICT_API_URL }}
+          TEST_LETTER: ${{ inputs.test_letter }}

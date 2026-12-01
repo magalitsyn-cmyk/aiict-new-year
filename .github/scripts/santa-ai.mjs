@@ -5,17 +5,16 @@ import crypto from "node:crypto";
 
 const {
   GITHUB_TOKEN, YC_SECRET_ACCESS_KEY, BUCKET = "aiict-new-year",
-  SANTA_MODEL = "openai/gpt-4.1-mini", API_URL: API_OVERRIDE = "", BATCH = "20",
+  SANTA_MODEL = "openai/gpt-4.1-mini", API_URL: API_OVERRIDE = "", BATCH = "20", TEST_LETTER = "",
 } = process.env;
 const MODELS_URL = process.env.MODELS_URL || "https://models.github.ai/inference/chat/completions";
 
 const die = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
 if (!GITHUB_TOKEN) die("Нет GITHUB_TOKEN");
-if (!YC_SECRET_ACCESS_KEY) die("Нет секрета YC_SECRET_ACCESS_KEY: из него выводится ключ доступа к API");
 
 // Тот же секрет, что deploy/backend.sh передаёт функции
 const secret = crypto.createHash("sha256")
-  .update("aiict-santa:" + YC_SECRET_ACCESS_KEY.replace(/\s+/g, "")).digest("hex");
+  .update("aiict-santa:" + (YC_SECRET_ACCESS_KEY || "").replace(/\s+/g, "")).digest("hex");
 
 async function apiUrl() {
   if (API_OVERRIDE) return API_OVERRIDE;
@@ -72,6 +71,15 @@ async function writeReply({ text, name }) {
   if (!/Дед Мороз/.test(out.slice(-80))) out += "\n\nТвой Дед Мороз 🎅";
   return out;
 }
+
+// Проверка без сайта: ответ на тестовое письмо печатается в лог
+if (TEST_LETTER.trim()) {
+  console.log(`Модель: ${SANTA_MODEL}\n--- Тестовое письмо ---\n${TEST_LETTER}\n--- Ответ Деда Мороза ---`);
+  try { console.log(await writeReply({ text: TEST_LETTER.trim(), name: null })); }
+  catch (e) { die(e instanceof RateLimit ? "Лимит GitHub Models исчерпан" : e.message); }
+  process.exit(0);
+}
+if (!YC_SECRET_ACCESS_KEY) die("Нет секрета YC_SECRET_ACCESS_KEY: из него выводится ключ доступа к API");
 
 const API = await apiUrl();
 const call = async (action, data) => {
