@@ -150,9 +150,15 @@
         <button type="button" class="cr-close" id="chatReplyCancel" aria-label="Отменить ответ">✕</button>
       </div>
       <form class="chat-form" id="chatForm">
+        <button type="button" class="emoji-btn" id="emojiBtn" aria-label="Смайлики" title="Смайлики">😊</button>
         <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Сообщение…" aria-label="Сообщение"></textarea>
         <button class="send" aria-label="Отправить">➤</button>
       </form>
+      <div class="emoji-panel" id="emojiPanel" hidden>
+        <div class="ep-head"><span id="emojiTitle">Смайлики</span><button type="button" class="cr-close" id="emojiClose" aria-label="Закрыть">✕</button></div>
+        <div class="ep-tabs" id="emojiTabs" role="tablist"></div>
+        <div class="ep-grid" id="emojiGrid"></div>
+      </div>
     </section>
   </div>
 
@@ -281,6 +287,7 @@
   <script src="version.js"></script>
   <script src="config.js"></script>
   <script src="data.js"></script>
+  <script src="emoji.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

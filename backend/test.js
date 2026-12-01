@@ -157,7 +157,12 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("chat.send", { token: oleg, text: "Ответ", replyTo: m1.id });
   assert.equal(r.message.reply.name, "Иванов Иван"); assert.equal(r.message.reply.text, "Привет всем!");
   r = await call("chat.send", { token: oleg, text: "x", replyTo: "нет" }); assert.equal(r.status, 404);
-  r = await call("chat.react", { token: oleg, id: m1.id, emoji: "💩" }); assert.equal(r.status, 400, "только из набора");
+  for (const bad of ["a", "👍👍x", "<b>", "1", "", "🎄".repeat(9)]) {
+    r = await call("chat.react", { token: oleg, id: m1.id, emoji: bad }); assert.equal(r.status, 400, "не смайлик: " + bad);
+  }
+  for (const ok of ["💩", "🧑‍🎄", "🇷🇺", "❤️‍🔥"]) {
+    r = await call("chat.react", { token: oleg, id: lastId, emoji: ok }); assert.equal(r.status, 200, "смайлик: " + ok);
+  }
   r = await call("chat.react", { token: oleg, id: m1.id, emoji: "👍" }); assert.deepEqual(r.reactions[0].names, ["Сидоров-Белый Олег"]);
   r = await call("chat.react", { token: maria, id: m1.id, emoji: "👍" }); assert.equal(r.reactions[0].uids.length, 2);
   r = await call("chat.list", { token: ivan, after: lastId, rxAfter: rx0 });

@@ -534,7 +534,9 @@ async function photoDelete(u, { id }) {
 /* ===== Чат ===== */
 // Реакции хранятся в самом сообщении ({ "👍": { uid: имя } }), а каждое изменение
 // пишется в журнал chatrx — по нему клиенты при опросе узнают о новых реакциях на старые сообщения.
-const REACTIONS = ["👍", "❤️", "😂", "🎉", "🎄", "😮", "😢", "🔥"];
+// Реакция — любой один эмодзи (без текста и разметки); разных реакций на сообщении — не больше 20
+const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})[\p{Extended_Pictographic}\p{Emoji_Component}\u200d\ufe0f\u20e3\p{Regional_Indicator}\p{Emoji_Modifier}]*$/u;
+const MAX_REACTIONS = 20;
 const rxOverlap = (c) => String(Math.max(0, (parseInt(String(c).slice(0, 13), 10) || 0) - 5000)).padStart(13, "0");
 async function rxCursor() { return (await store.query("chatrx", { desc: true, limit: 1 }))[0]?.sk || ""; }
 
@@ -579,11 +581,12 @@ async function chatSend(u, { text, replyTo }) {
 
 // Поставить или снять реакцию (повторное нажатие снимает)
 async function chatReact(u, { id, emoji }) {
-  if (!REACTIONS.includes(emoji)) fail(400, "Такой реакции нет");
+  if (typeof emoji !== "string" || emoji.length > 16 || !EMOJI_RE.test(emoji)) fail(400, "Реакция — один смайлик");
   const m = await store.get("chat", String(id || ""));
   if (!m) fail(404, "Сообщение не найдено");
   const r = m.reactions || {};
   const who = r[emoji] || {};
+  if (!r[emoji] && Object.keys(r).length >= MAX_REACTIONS) fail(400, "На сообщении уже слишком много разных реакций");
   if (who[u.sk]) delete who[u.sk]; else who[u.sk] = displayName(u);
   if (Object.keys(who).length) r[emoji] = who; else delete r[emoji];
   m.reactions = r;
