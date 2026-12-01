@@ -85,6 +85,14 @@ if (TEST_LETTER.trim()) {
     let ids; try { ids = JSON.parse(t).map((m) => m.id); } catch { ids = null; }
     console.log(ids ? `Каталог GitHub Models (${ids.length}): ${ids.join(", ")}` : `Каталог: HTTP ${c.status} ${t.slice(0, 200)}`);
   } catch (e) { console.log(`Каталог недоступен: ${e.message}`); }
+  // Диагностика: старый адрес GitHub Models
+  for (const [url, model] of [["https://models.inference.ai.azure.com/chat/completions", "gpt-4o-mini"], ["https://models.github.ai/inference/chat/completions", "openai/gpt-4o-mini"]]) {
+    try {
+      const t = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, max_tokens: 20, messages: [{ role: "user", content: "Скажи привет" }] }) });
+      console.log(`Проба ${url} (${model}): HTTP ${t.status} ${t.headers.get("content-type")}: ${(await t.text()).slice(0, 300)}`);
+    } catch (e) { console.log(`Проба ${url}: ${e.message}`); }
+  }
   console.log(`Модель: ${SANTA_MODEL}\n--- Тестовое письмо ---\n${TEST_LETTER}\n--- Ответ Деда Мороза ---`);
   try { console.log(await writeReply({ text: TEST_LETTER.trim(), name: null })); }
   catch (e) { die(e instanceof RateLimit ? "Лимит GitHub Models исчерпан" : e.message); }
