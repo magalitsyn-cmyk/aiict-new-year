@@ -289,6 +289,7 @@ function showView(v) {
   if (v === "chat") openChat();
   if (v === "profile") { renderProfile(); renderBio(); }
   if (v === "admin") loadAdmin();
+  if (v === "calendar") { loadTiles(); requestAnimationFrame(() => goToDay(calActive, false)); }
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", () => {
@@ -297,58 +298,118 @@ window.addEventListener("hashchange", () => {
   showView(location.hash.slice(1));
 });
 
-/* ===== Сегодня ===== */
-function renderToday() {
-  const el = $("#today");
-  const today = DAYS.find((d) => stateOf(d) === "today");
-  const next = DAYS.find((d) => stateOf(d) === "future");
-  const fmt = (d) => `${WD_FULL[dateOf(d).getDay()]}, ${d.d} декабря`;
-  let html = "";
-
-  if (today) {
-    html += `<p class="label">Сегодня · ${fmt(today)}</p>
-      ${iconHtml(today, "big-emoji")}
-      <h3>${esc(today.title)}</h3>
-      <p>${esc(today.text)}</p>
-      ${today.list ? `<ul>${today.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
-      ${linkBtn(today)}
-      <button class="ghost" data-open="${today.d}">Подробнее</button>`;
-  } else if (TODAY < dateOf(DAYS[0])) {
-    html += `<p class="label">Скоро старт</p><div class="big-emoji">🎄</div>
-      <h3>Календарь начнётся 1 декабря</h3><p class="muted">Каждый рабочий день — новое маленькое событие.</p>`;
-  } else if (!next) {
-    html += `<p class="label">Календарь завершён</p><div class="big-emoji">🎆</div>
-      <h3>С Новым 2027 годом!</h3><p class="muted">Спасибо, что были с нами весь декабрь.</p>`;
-  } else {
-    html += `<p class="label">Сегодня выходной</p><div class="big-emoji">☃️</div>
-      <h3>Отдыхаем!</h3><p class="muted">Следующее событие уже ждёт.</p>`;
-  }
-  if (next) {
-    html += `<div class="next">Дальше: <b>${fmt(next)}</b> — ${next.emoji} ${esc(next.title)}
-      ${next.prep ? `<br><span class="muted">Подготовить: ${esc(next.prep)}</span>` : ""}</div>`;
-  }
-  el.innerHTML = html;
+/* ===== Главная: карусель дней ===== */
+const dayLong = (d) => `${WD_FULL[dateOf(d).getDay()]}, ${d.d} декабря`;
+const STATE_LABEL = { today: "Сегодня", past: "Прошло", future: "Скоро" };
+// День, с которого открывается карусель: сегодня, иначе ближайший следующий, иначе последний
+function focusDay() {
+  return DAYS.find((d) => stateOf(d) === "today") || DAYS.find((d) => stateOf(d) === "future") || DAYS[DAYS.length - 1];
 }
+let calActive = focusDay().d;
 
-/* ===== Календарь ===== */
-function renderCalendar() {
-  $("#calendar").innerHTML = WEEKS.map((w, i) => {
-    const days = DAYS.filter((d) => d.w === i);
-    return `<section class="week" aria-label="${esc(w.name)}">
-      <div class="week-head"><span class="w-emoji">${w.emoji}</span><h2>${esc(w.name)}</h2><span class="w-theme">«${esc(w.theme)}»</span></div>
-      <div class="days">${days.map(dayCard).join("")}</div>
-    </section>`;
-  }).join("");
-}
-function dayCard(day) {
+function slideHtml(day) {
   const st = stateOf(day);
   const isJoined = joined.has(day.d);
-  const cls = ["day", `is-${st}`, day.final ? "is-final" : "", isJoined ? "joined" : ""].join(" ");
-  return `<button class="${cls}" id="day-${day.d}" data-open="${day.d}" aria-label="${day.d} декабря: ${esc(day.title)}">
-    <div class="date"><b>${day.d}</b><small>${WD[dateOf(day).getDay()]}</small></div>
-    <div><div class="title">${iconHtml(day, "t-icon")}${esc(day.title)}</div><div class="teaser">${esc(day.text)}</div></div>
-    <div class="mark" aria-hidden="true">${isJoined ? "✓" : ""}</div>
-  </button>`;
+  const next = st === "today" ? DAYS.find((d) => stateOf(d) === "future") : null;
+  return `<article class="slide is-${st} ${day.final ? "is-final" : ""} ${isJoined ? "joined" : ""}" id="day-${day.d}" data-d="${day.d}"
+      aria-label="${day.d} декабря: ${esc(day.title)}">
+    <p class="s-label"><span class="pill">${STATE_LABEL[st]}</span> ${dayLong(day)}</p>
+    <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
+    <p class="s-text">${esc(day.text)}</p>
+    ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
+    ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
+    <div class="s-actions">
+      ${day.link && API ? `<a class="btn" href="#${day.link}">${LINKS[day.link]}</a>` : ""}
+      <button class="btn ${isJoined ? "joined" : "secondary"}" data-join="${day.d}">${isJoined ? "✓ Участвую" : "Буду участвовать"}</button>
+      <button class="btn secondary more" data-open="${day.d}" aria-label="Подробнее">···</button>
+    </div>
+  </article>`;
+}
+function pillHtml(day, i) {
+  const st = stateOf(day);
+  const gap = i > 0 && DAYS[i - 1].w !== day.w ? " week-start" : "";
+  return `<button class="dpill is-${st}${gap}${joined.has(day.d) ? " joined" : ""}" role="tab" data-go="${day.d}"
+      aria-label="${day.d} декабря: ${esc(day.title)}"><small>${WD[dateOf(day).getDay()]}</small><b>${day.d}</b><span>${day.emoji}</span></button>`;
+}
+function renderCalendar() {
+  const car = $("#days");
+  const keep = car.dataset.init ? car.scrollLeft : null;
+  car.innerHTML = DAYS.map(slideHtml).join("");
+  $("#strip").innerHTML = DAYS.map(pillHtml).join("");
+  if (keep === null) { car.dataset.init = "1"; requestAnimationFrame(() => goToDay(calActive, false)); }
+  else { car.scrollLeft = keep; markActive(calActive, false); }
+}
+function goToDay(n, smooth = true) {
+  const el = $(`#day-${n}`);
+  if (!el) return;
+  const car = $("#days");
+  car.scrollTo({ left: el.offsetLeft - (car.clientWidth - el.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  markActive(n, smooth);
+}
+function markActive(n, smooth = true) {
+  calActive = n;
+  const day = DAYS.find((d) => d.d === n);
+  $$(".dpill").forEach((p) => p.setAttribute("aria-selected", String(Number(p.dataset.go) === n)));
+  $$(".slide").forEach((s) => s.classList.toggle("active", Number(s.dataset.d) === n));
+  const pill = $(`.dpill[data-go="${n}"]`);
+  const strip = $("#strip");
+  if (pill) strip.scrollTo({ left: pill.offsetLeft - (strip.clientWidth - pill.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
+  if (day) $("#calWeek").textContent = `· ${WEEKS[day.w].emoji} ${WEEKS[day.w].theme}`;
+}
+// Какой слайд сейчас в центре — по прокрутке карусели
+let calScrollT;
+$("#days").addEventListener("scroll", () => {
+  clearTimeout(calScrollT);
+  calScrollT = setTimeout(() => {
+    const car = $("#days");
+    const mid = car.scrollLeft + car.clientWidth / 2;
+    let best = null, dist = Infinity;
+    $$(".slide").forEach((s) => {
+      const c = s.offsetLeft + s.offsetWidth / 2;
+      if (Math.abs(c - mid) < dist) { dist = Math.abs(c - mid); best = Number(s.dataset.d); }
+    });
+    if (best && best !== calActive) markActive(best);
+  }, 80);
+}, { passive: true });
+$("#strip").addEventListener("click", (e) => { const p = e.target.closest("[data-go]"); if (p) goToDay(Number(p.dataset.go)); });
+const stepDay = (k) => { const i = DAYS.findIndex((d) => d.d === calActive); goToDay(DAYS[Math.max(0, Math.min(DAYS.length - 1, i + k))].d); };
+$("#calPrev").addEventListener("click", () => stepDay(-1));
+$("#calNext").addEventListener("click", () => stepDay(1));
+$("#calToday").addEventListener("click", () => goToDay(focusDay().d));
+$("#days").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepDay(-1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); stepDay(1); }
+});
+
+/* ===== Плитки разделов: краткий статус ===== */
+function renderTiles() {
+  const set = (id, text, todo = false) => { const el = $(id); el.textContent = text; el.closest(".tile").classList.toggle("todo", todo); };
+  if (plState) {
+    const n = plState.songs.length, my = plState.myCount || 0;
+    set("#tPlaylist", `${n} ${plural(n, ["песня", "песни", "песен"])}${my ? ` · ваших ${my}` : " · добавьте свою"}`, !my);
+  }
+  if (phState) {
+    const n = phState.photos.length;
+    set("#tPhotos", n ? `${n} фото · ${phState.my ? "ваш голос ✓" : "проголосуйте ♡"}` : "Альбом пока пуст", !!n && !phState.my);
+  }
+  if (voteState) {
+    const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
+    set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
+  }
+  if (mailState) {
+    const mine = !!mailState.my;
+    const cnt = `${mailState.count} ${plural(mailState.count, ["письмо", "письма", "писем"])}`;
+    set("#tMail", mailState.open ? `Ящик открыт · ${cnt}` : mine ? "Ваше письмо в ящике ✓" : `Напишите письмо · в ящике ${cnt}`, !mailState.open && !mine);
+  }
+}
+async function loadTiles() {
+  if (!API || !session) return;
+  const [pl, ph, vo, ma] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get")]);
+  if (pl.status === "fulfilled") plState = pl.value;
+  if (ph.status === "fulfilled") phState = ph.value;
+  if (vo.status === "fulfilled") voteState = vo.value;
+  if (ma.status === "fulfilled") mailState = ma.value;
+  renderTiles();
 }
 
 /* ===== Карточка дня ===== */
@@ -381,14 +442,14 @@ function toggleJoin(n) {
   }
   renderCalendar();
   renderProgress();
-  openDay(n);
+  if ($("#sheet").open) openDay(n);
 }
 function renderProgress() {
   const total = DAYS.length;
   const count = DAYS.filter((d) => joined.has(d.d)).length;
   $("#progressText").textContent = count
-    ? `Вы отметились в ${count} из ${total} событий`
-    : `${total} событий за декабрь. Отмечайте, где участвуете, — откройте любой день.`;
+    ? `Участвую в ${count} из ${total} событий`
+    : `Пока 0 из ${total} событий`;
   $("#progressBar").style.width = `${Math.round((count / total) * 100)}%`;
 }
 
@@ -822,6 +883,13 @@ function updateBadge() {
   const seen = store.get("aiict-chat-seen", "");
   const n = currentView === "chat" ? 0 : chatMsgs.filter((m) => m.id > seen && m.uid !== session?.user?.id).length;
   $$(".badge").forEach((b) => { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; });
+  // Плитка чата на главной: число новых или последнее сообщение
+  const last = chatMsgs[chatMsgs.length - 1];
+  if (last) {
+    $("#tChat").textContent = n ? `${n} ${plural(n, ["новое сообщение", "новых сообщения", "новых сообщений"])}`
+      : `${last.name.split(" ")[0]}: ${last.text}`;
+  }
+  $(".t-chat").classList.toggle("todo", n > 0);
 }
 function scheduleChat() {
   clearTimeout(chatTimer);
@@ -1183,7 +1251,6 @@ function startSnow() {
 /* ===== Запуск ===== */
 if (!API) $$("[data-api]").forEach((el) => { el.hidden = true; });
 document.body.classList.toggle("no-api", !API);
-renderToday();
 renderCalendar();
 renderProgress();
 tick();
