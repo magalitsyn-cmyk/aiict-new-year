@@ -61,7 +61,7 @@ async function api(action, data = {}) {
   }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && session && action !== "login" && action !== "register") signOut(true);
+    if (res.status === 401 && session && !["login", "register", "passkey.login"].includes(action)) signOut(true);
     throw new ApiError(j.error || "Ошибка сервера", res.status);
   }
   return j;
@@ -71,8 +71,8 @@ function saveSession() { session ? store.set("aiict-session", session) : store.d
 /* ===== Вход и регистрация ===== */
 let authMode = "login";
 const AUTH_HINTS = {
-  login: "Введите фамилию, имя и PIN-код, которые указали при регистрации.",
-  register: "Укажите настоящие фамилию и имя: по ним вас узнают коллеги в чате и при голосовании. Придумайте PIN-код, с ним вы войдёте с любого устройства.",
+  login: "Введите свой PIN-код — он работает на любом телефоне и компьютере.",
+  register: "Укажите настоящие фамилию и имя: по ним вас узнают коллеги в чате и при голосовании. Придумайте PIN-код из 6 цифр — дальше вы будете входить только по нему или по биометрии.",
 };
 function setAuthMode(m) {
   authMode = m;
@@ -80,6 +80,7 @@ function setAuthMode(m) {
   $(".auth").classList.toggle("is-register", m === "register");
   $("#authSubmit").textContent = m === "login" ? "Войти" : "Зарегистрироваться";
   $("#authHint").textContent = AUTH_HINTS[m];
+  $("#pinNote").textContent = m === "login" ? "" : "(6 цифр)";
   $('#authForm [name="pin"]').autocomplete = m === "login" ? "current-password" : "new-password";
   $("#authError").textContent = "";
 }
@@ -88,41 +89,152 @@ function showAuth(message) {
   if (message) $("#authError").textContent = message;
   $("#auth").hidden = false;
   document.body.classList.add("locked");
+  bioAvailable().then((ok) => { $("#bioLogin").hidden = !ok; $("#bioOr").hidden = !ok; });
 }
 $$(".seg button").forEach((b) => b.addEventListener("click", () => setAuthMode(b.dataset.mode)));
+
+// Общая часть после успешного входа (по PIN-коду или биометрии)
+function finishLogin(s) {
+  session = s;
+  saveSession();
+  // Отметки «участвую», сделанные до входа, переносим в профиль
+  const merged = new Set([...session.user.joined, ...joined]);
+  if (merged.size !== session.user.joined.length) {
+    session.user.joined = [...merged];
+    saveSession();
+    api("setJoined", { joined: session.user.joined }).catch(() => {});
+  }
+  joined = merged;
+  $("#authForm").reset();
+  authMode = "login"; // следующий вход — по PIN-коду или биометрии
+  $("#auth").hidden = true;
+  document.body.classList.remove("locked");
+  afterLogin();
+}
+
 $("#authForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.currentTarget;
   const last = f.last.value.trim(), first = f.first.value.trim(), pin = f.pin.value.trim();
   const err = $("#authError");
-  if (!last) return (err.textContent = "Укажите фамилию"), f.last.focus();
-  if (!first) return (err.textContent = "Укажите имя"), f.first.focus();
-  if (!/^\d{4,6}$/.test(pin)) return (err.textContent = "PIN-код — от 4 до 6 цифр"), f.pin.focus();
-  if (authMode === "register" && pin !== f.pin2.value.trim()) return (err.textContent = "PIN-коды не совпадают"), f.pin2.focus();
+  const reg = authMode === "register";
+  if (reg && !last) return (err.textContent = "Укажите фамилию"), f.last.focus();
+  if (reg && !first) return (err.textContent = "Укажите имя"), f.first.focus();
+  if (reg && !/^\d{6}$/.test(pin)) return (err.textContent = "PIN-код — ровно 6 цифр"), f.pin.focus();
+  if (!reg && !/^\d{4,6}$/.test(pin)) return (err.textContent = "Введите PIN-код"), f.pin.focus();
+  if (reg && pin !== f.pin2.value.trim()) return (err.textContent = "PIN-коды не совпадают"), f.pin2.focus();
   err.textContent = "";
   const btn = $("#authSubmit");
   btn.disabled = true;
   try {
-    session = await api(authMode, { last, first, pin });
-    saveSession();
-    // Отметки «участвую», сделанные до входа, переносим в профиль
-    const merged = new Set([...session.user.joined, ...joined]);
-    if (merged.size !== session.user.joined.length) {
-      session.user.joined = [...merged];
-      saveSession();
-      api("setJoined", { joined: session.user.joined }).catch(() => {});
-    }
-    joined = merged;
-    f.reset();
-    $("#auth").hidden = true;
-    document.body.classList.remove("locked");
-    afterLogin();
+    finishLogin(await api(authMode, reg ? { last, first, pin } : { pin }));
+    const saved = store.get("aiict-passkey", null);
+    // С временным PIN сначала смена PIN, биометрию предложим после неё
+    if (!session.user.mustChange && (!saved || saved.uid !== session.user.id)) offerBiometrics();
   } catch (x) {
     err.textContent = x.message;
-    if (x.status === 409) setTimeout(() => { setAuthMode("login"); err.textContent = x.message; }, 0);
+    if (x.status === 409 && reg) setTimeout(() => { setAuthMode("login"); err.textContent = x.message; }, 0);
   } finally {
     btn.disabled = false;
   }
+});
+
+/* ===== Биометрия (WebAuthn / passkeys) ===== */
+const bytesToB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+let bioCheck;
+function bioAvailable() {
+  if (!API || !window.PublicKeyCredential || !PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return Promise.resolve(false);
+  bioCheck ??= PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  return bioCheck;
+}
+const bioCancelled = (x) => x && (x.name === "NotAllowedError" || x.name === "AbortError");
+
+async function enableBiometrics() {
+  const o = await api("passkey.options");
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: b64ToBytes(o.challenge),
+    rp: { name: "Адвент-календарь ИИЦТ", id: location.hostname },
+    user: { id: b64ToBytes(o.user.id), name: o.user.name, displayName: o.user.displayName },
+    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -8 }, { type: "public-key", alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "required", requireResidentKey: true },
+    excludeCredentials: o.exclude.map((id) => ({ type: "public-key", id: b64ToBytes(id) })),
+    attestation: "none", timeout: 60000,
+  } });
+  const r = cred.response;
+  const pk = r.getPublicKey && r.getPublicKey();
+  if (!pk || !r.getAuthenticatorData) throw new ApiError("Браузер устарел: обновите его, чтобы включить биометрию", 0);
+  await api("passkey.add", { id: cred.id, publicKey: bytesToB64(pk), alg: r.getPublicKeyAlgorithm(),
+    clientDataJSON: bytesToB64(r.clientDataJSON), authenticatorData: bytesToB64(r.getAuthenticatorData()) });
+  store.set("aiict-passkey", { id: cred.id, uid: session.user.id });
+}
+
+$("#bioLogin").addEventListener("click", async () => {
+  const err = $("#authError");
+  const btn = $("#bioLogin");
+  err.textContent = "";
+  btn.disabled = true;
+  try {
+    const { challenge } = await api("passkey.loginOptions");
+    const saved = store.get("aiict-passkey", null);
+    const cred = await navigator.credentials.get({ publicKey: {
+      challenge: b64ToBytes(challenge), rpId: location.hostname, userVerification: "required", timeout: 60000,
+      // Ключ этого устройства, если знаем; иначе браузер предложит синхронизированные (iCloud, Google)
+      allowCredentials: saved ? [{ type: "public-key", id: b64ToBytes(saved.id) }] : [],
+    } });
+    const r = cred.response;
+    finishLogin(await api("passkey.login", { id: cred.id, clientDataJSON: bytesToB64(r.clientDataJSON),
+      authenticatorData: bytesToB64(r.authenticatorData), signature: bytesToB64(r.signature) }));
+    store.set("aiict-passkey", { id: cred.id, uid: session.user.id });
+  } catch (x) {
+    if (x.status === 404) store.del("aiict-passkey");
+    err.textContent = bioCancelled(x) ? "Вход по биометрии отменён. Введите PIN-код" : x.message || "Не получилось. Введите PIN-код";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// После входа по PIN-коду предлагаем биометрию (создание ключа требует нажатия кнопки)
+async function offerBiometrics() {
+  if (store.get("aiict-passkey-skip", false) || !(await bioAvailable())) return;
+  $("#sheetBody").innerHTML = `
+    <div class="s-emoji">🔐</div>
+    <h3>Входить по биометрии?</h3>
+    <p>На этом устройстве можно входить по Face ID, Touch ID, отпечатку пальца или Windows Hello — без PIN-кода.</p>
+    <p class="error" id="bioOfferErr"></p>
+    <div class="actions">
+      <button class="btn" id="bioYes">Включить</button>
+      <button class="btn secondary" id="bioNo">Не сейчас</button>
+    </div>`;
+  const dlg = $("#sheet");
+  if (!dlg.open) dlg.showModal();
+  $("#bioNo").onclick = () => { store.set("aiict-passkey-skip", true); dlg.close(); };
+  $("#bioYes").onclick = async () => {
+    try { await enableBiometrics(); dlg.close(); if (currentView === "profile") renderBio(); }
+    catch (x) { $("#bioOfferErr").textContent = bioCancelled(x) ? "Отменено" : x.message; }
+  };
+}
+
+async function renderBio() {
+  const ok = await bioAvailable();
+  $("#bioPanel").hidden = !ok;
+  if (!ok || !session) return;
+  const saved = store.get("aiict-passkey", null);
+  const on = !!saved && saved.uid === session.user.id;
+  $("#bioStatus").textContent = on ? "✅ На этом устройстве можно входить по биометрии." : "Выключено на этом устройстве.";
+  $("#bioOn").hidden = on;
+  $("#bioOff").hidden = !on;
+}
+$("#bioOn").addEventListener("click", async () => {
+  try { await enableBiometrics(); store.del("aiict-passkey-skip"); }
+  catch (x) { $("#bioStatus").textContent = bioCancelled(x) ? "Отменено." : x.message; return; }
+  renderBio();
+});
+$("#bioOff").addEventListener("click", async () => {
+  const saved = store.get("aiict-passkey", null);
+  if (saved) await api("passkey.remove", { id: saved.id }).catch(() => {});
+  store.del("aiict-passkey");
+  store.set("aiict-passkey-skip", true);
+  renderBio();
 });
 
 async function signOut(expired) {
@@ -172,7 +284,7 @@ function showView(v) {
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
-  if (v === "profile") renderProfile();
+  if (v === "profile") { renderProfile(); renderBio(); }
   if (v === "admin") loadAdmin();
   window.scrollTo(0, 0);
 }
@@ -605,17 +717,20 @@ $("#pinForm").addEventListener("submit", async (e) => {
   const old = f.old.value.trim(), pin = f.pin.value.trim();
   msg.className = "error";
   if (!must && !/^\d{4,6}$/.test(old)) return (msg.textContent = "Введите текущий PIN-код"), f.old.focus();
-  if (!/^\d{4,6}$/.test(pin)) return (msg.textContent = "Новый PIN-код — от 4 до 6 цифр"), f.pin.focus();
+  if (!/^\d{6}$/.test(pin)) return (msg.textContent = "Новый PIN-код — ровно 6 цифр"), f.pin.focus();
   if (pin !== f.pin2.value.trim()) return (msg.textContent = "PIN-коды не совпадают"), f.pin2.focus();
   $("#pinSave").disabled = true;
   try {
     const r = await api("pin.change", { old, pin });
+    const wasTemp = must;
     session.user = r.user;
     saveSession();
     f.reset();
     renderProfile();
     msg.className = "ok";
     msg.textContent = "✓ PIN-код изменён. Входите с ним на других устройствах";
+    const saved = store.get("aiict-passkey", null);
+    if (wasTemp && (!saved || saved.uid !== session.user.id)) offerBiometrics();
   } catch (x) { msg.textContent = x.message; }
   finally { $("#pinSave").disabled = false; }
 });
@@ -649,7 +764,6 @@ function renderAdmin() {
         <div class="u-name">${esc(u.name)}${u.id === me ? ` <span class="muted small">(вы)</span>` : ""}</div>
         <div class="u-meta">
           ${u.admin ? `<span class="tag info">администратор</span>` : ""}
-          ${u.locked ? `<span class="tag warn">🔒 заблокирован(а) на 15 минут</span>` : ""}
           ${u.mustChange ? `<span class="tag info">временный PIN</span>` : ""}
           ${u.voted ? `<span class="tag">🗳️ голосовал(а)</span>` : ""}
           ${u.letter ? `<span class="tag">✉️ письмо</span>` : ""}
@@ -657,7 +771,6 @@ function renderAdmin() {
         </div>
       </div>
       <div class="row">
-        ${u.locked ? `<button class="btn secondary" data-a="unlock" data-id="${esc(u.id)}">Разблокировать</button>` : ""}
         <button class="btn" data-a="reset" data-id="${esc(u.id)}">🔑 Сбросить PIN</button>
         ${u.id === me ? "" : `<button class="btn danger-btn" data-a="delete" data-id="${esc(u.id)}">Удалить</button>`}
       </div>
@@ -687,9 +800,6 @@ $("#adminBody").addEventListener("click", async (e) => {
       </section>`;
       $("#pinCardClose").addEventListener("click", () => { out.innerHTML = ""; });
       out.scrollIntoView({ behavior: "smooth", block: "center" });
-    } else if (b.dataset.a === "unlock") {
-      await api("admin.unlock", { id: u.id });
-      out.innerHTML = `<p class="ok center">✓ ${esc(u.name)}: блокировка снята</p>`;
     } else if (b.dataset.a === "delete") {
       await api("admin.delete", { id: u.id });
       out.innerHTML = `<p class="ok center">✓ ${esc(u.name)} удалён(а)</p>`;
