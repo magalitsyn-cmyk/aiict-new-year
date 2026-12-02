@@ -617,6 +617,7 @@ body[data-view="chat"] .ios-hint { display: none !important; }
 .gallery a { display: block; aspect-ratio: 1; background: var(--bg); }
 .gallery img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gallery figcaption { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; }
+.ph-late { font-size: .7rem; opacity: .8; }
 .ph-name { font-size: .8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-vote { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: transparent;
   color: var(--fg); font-weight: 600; font-size: .85rem; cursor: pointer; }

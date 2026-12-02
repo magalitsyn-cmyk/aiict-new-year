@@ -873,16 +873,19 @@ const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
 const PHOTO_CACHE = "public, max-age=31536000, immutable";
 // Миниатюра для сетки альбома: photos/<id>_t.jpg (оригинал открывается по нажатию)
 const thumbKey = (id) => `photos/${id}_t.jpg`;
-// Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
+// Альбомы: общий «День фотографий» (7 декабря) и «Ёлка из подручного» (11 декабря) — у каждого своё голосование до 16:30,
+// фото, загруженные позже, идут вне конкурса (late): голосовать за них нельзя, в победители они не попадают.
 // Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
 // «Снежинки» (8 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
 const ALBUMS = { photos: "photovote", trees: "treevote", flakes: "flakevote" };
 const ALBUM_LIMIT = { flakes: 1 };
 const ANON_ALBUMS = new Set(["flakes"]);
 const albumOf = (a) => (a === "trees" || a === "flakes" ? a : "photos");
-// В «Снежинках» до FLAKES_RESULTS_AT число голосов не видно (кроме администратора), после — голосование закрыто, открыты голоса и авторы
-const FLAKES_RESULTS_AT = Date.UTC(D.YEAR, 11, D.FLAKES_DAY, D.FLAKES_RESULTS_HOUR, D.FLAKES_RESULTS_MIN) - MSK;
-const albumClosed = (album) => album === "flakes" && now().getTime() >= FLAKES_RESULTS_AT;
+// В «Снежинках» до итогов число голосов не видно (кроме администратора), после — голосование закрыто, открыты голоса и авторы
+const albumResultsAt = (album) => { const [d, h, m] = D.ALBUM_RESULTS[album]; return Date.UTC(D.YEAR, 11, d, h, m) - MSK; };
+const albumClosed = (album) => now().getTime() >= albumResultsAt(album);
+// В «Снежинках» после итогов загрузка закрыта; в остальных альбомах можно загружать дальше — вне конкурса
+const uploadClosed = (album) => album === "flakes" && albumClosed(album);
 const hiddenVotes = (album) => album === "flakes" && !albumClosed(album);
 const photoAlbum = (p) => albumOf(p.album);
 
@@ -938,8 +941,9 @@ async function photoList(u, { album } = {}) {
   const ids = new Set(ready.map((p) => p.sk));
   const counts = {};
   let my = null;
+  const late = new Set(ready.filter((p) => p.late).map((p) => p.sk));
   for (const v of votes) {
-    if (!ids.has(v.photo) || !exists.has(v.sk)) continue;
+    if (!ids.has(v.photo) || late.has(v.photo) || !exists.has(v.sk)) continue;
     counts[v.photo] = (counts[v.photo] || 0) + 1;
     if (v.sk === u.sk) my = v.photo;
   }
@@ -951,15 +955,17 @@ async function photoList(u, { album } = {}) {
   const list = ready.map((p) => ({
     id: p.sk, url: photoStorage.publicUrl(p.key), thumb: p.thumb ? photoStorage.publicUrl(p.thumb) : null, name: anon && p.uid !== u.sk ? null : p.name, at: p.at,
     votes: hidden && !admin ? null : counts[p.sk] || 0,
-    mine: p.uid === u.sk, canDelete: admin || (p.uid === u.sk && !closed),
-  })).sort((a, b) => (hidden ? 0 : b.votes - a.votes) || b.at - a.at);
-  return { album, photos: list, my, voters: hidden && !admin ? null : votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: ALBUM_LIMIT[album] || PHOTOS_PER_USER, anon,
-    ...(album === "flakes" ? { hidden, closed, resultsAt: FLAKES_RESULTS_AT } : {}) };
+    ...(p.late ? { late: true } : {}),
+    // После итогов конкурсные фото не удалить (кроме администратора), чтобы не менять победителя; внеконкурсные — можно
+    mine: p.uid === u.sk, canDelete: admin || (p.uid === u.sk && (!closed || !!p.late)),
+  })).sort((a, b) => (a.late ? 1 : 0) - (b.late ? 1 : 0) || (hidden ? 0 : b.votes - a.votes) || b.at - a.at);
+  return { album, photos: list, my, voters: hidden && !admin ? null : votes.filter((v) => ids.has(v.photo) && !late.has(v.photo) && exists.has(v.sk)).length,
+    limit: ALBUM_LIMIT[album] || PHOTOS_PER_USER, anon, closed, resultsAt: albumResultsAt(album), ...(album === "flakes" ? { hidden } : {}) };
 }
 
 async function photoUpload(u, { type, album }) {
   album = albumOf(album);
-  if (albumClosed(album)) fail(403, "Голосование закрыто, победитель объявлен — загрузка закрыта");
+  if (uploadClosed(album)) fail(403, "Голосование закрыто, победитель объявлен — загрузка закрыта");
   const ext = PHOTO_TYPES[type];
   if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
   // Незавершённые загрузки старше часа не считаются
@@ -983,6 +989,8 @@ async function photoAdd(u, { id }) {
     if (!(await photoStorage.exists(p.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
     p.ready = true;
     p.at = Date.now();
+    // Загружено после итогов — вне конкурса
+    if (albumClosed(photoAlbum(p))) { if (uploadClosed(photoAlbum(p))) fail(403, "Голосование закрыто, победитель объявлен — загрузка закрыта"); p.late = true; }
     // Миниатюра необязательна: без неё в сетке покажется оригинал
     if (await photoStorage.exists(thumbKey(p.sk)).catch(() => false)) p.thumb = thumbKey(p.sk);
     await store.put(p);
@@ -1021,7 +1029,7 @@ async function photoDelete(u, { id }) {
   const p = await store.get("photo", String(id || ""));
   if (!p) fail(404, "Фото не найдено");
   if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Удалить фото может только автор или администратор");
-  if (!isAdmin(u) && albumClosed(photoAlbum(p))) fail(403, "Голосование закрыто — фото уже не удалить");
+  if (!isAdmin(u) && albumClosed(photoAlbum(p)) && !p.late) fail(403, "Голосование закрыто — фото уже не удалить");
   await photoStorage.remove(p.key);
   await photoStorage.remove(thumbKey(p.sk));
   await store.del("photo", p.sk);
