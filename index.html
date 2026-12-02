@@ -31,6 +31,7 @@
       <a href="#calendar" data-view="calendar">🏠 Главная</a>
       <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
       <a href="#photos" data-view="photos" data-api>📸 Фото</a>
+      <a href="#quiz" data-view="quiz" data-api>🌍 Викторина</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
@@ -75,6 +76,7 @@
       <section class="tiles" aria-label="Разделы">
         <a class="tile t-playlist" href="#playlist" data-api><span class="t-ico">🎶</span><b>Плейлист</b><small id="tPlaylist">Новогодние песни</small></a>
         <a class="tile t-photos" href="#photos" data-api><span class="t-ico">📸</span><b>Фотоальбом</b><small id="tPhotos">Фото и голосование</small></a>
+        <a class="tile t-quiz" href="#quiz" data-api><span class="t-ico">🌍</span><b>Викторина</b><small id="tQuiz">Новый год по всему миру</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
@@ -109,6 +111,20 @@
         <p class="muted small">Голосуйте ♡ за самое понравившееся фото: один голос на человека, его можно перенести. За своё фото голосовать нельзя.</p>
       </section>
       <div id="photosBody"></div>
+    </div>
+  </div>
+
+  <!-- Викторина -->
+  <div class="view" id="view-quiz" hidden>
+    <div class="narrow">
+      <section class="panel intro" id="quizIntro">
+        <div class="intro-art"><span class="quiz-globe" aria-hidden="true">🌍</span></div>
+        <h2 class="view-title">Новый год по всему миру</h2>
+        <p>Как встречают Новый год в Японии, Испании, Исландии и ещё в десятках стран: что едят, во что верят и каких гостей ждут.
+          У каждого <b>свои 10 вопросов</b>, часть из них с картинками. Побеждает самый эрудированный!</p>
+        <p class="muted" id="quizDates"></p>
+      </section>
+      <div id="quizBody"></div>
     </div>
   </div>
 
