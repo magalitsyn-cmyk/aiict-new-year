@@ -347,6 +347,8 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     accessKey: "AKIAIOSFODNN7EXAMPLE", secretKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
     region: "us-east-1", date: new Date("2013-05-24T00:00:00Z") });
   assert.ok(signed.endsWith("X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"), "подпись SigV4");
+  const signedH = presign({ method: "PUT", host: "h", path: "/b/k", expires: 60, accessKey: "A", secretKey: "S", headers: { "cache-control": "x" } });
+  assert.ok(signedH.includes("X-Amz-SignedHeaders=cache-control%3Bhost"), "Cache-Control входит в подпись");
 
   // Фотоальбом: загрузка, голос (один на человека, не за своё фото), удаление
   globalThis.__devPhotos = new Map();
@@ -360,7 +362,17 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.add", { token: ivan, id: ph1 }); assert.equal(r.photos.length, 1); assert.equal(r.photos[0].name, "Иванов Иван");
   const ph2 = (await call("photo.upload", { token: maria, type: "image/png" })).id;
   globalThis.__devPhotos.set(`photos/${ph2}.png`, {});
-  await call("photo.add", { token: maria, id: ph2 });
+  globalThis.__devPhotos.set(`photos/${ph2}_t.jpg`, {});
+  r = await call("photo.add", { token: maria, id: ph2 });
+  assert.ok(r.photos.find((p) => p.id === ph2).thumb.endsWith(`${ph2}_t.jpg`), "миниатюра подхвачена при загрузке");
+  assert.equal(r.photos.find((p) => p.id === ph1).thumb, null, "без миниатюры — null");
+  // Миниатюра для старого фото: только автор или администратор
+  r = await call("photo.thumb", { token: maria, id: ph1 }); assert.equal(r.status, 403, "чужому фото миниатюру не добавить");
+  r = await call("photo.thumb", { token: ivan, id: ph1 }); assert.ok(r.url.includes(`${ph1}_t.jpg`));
+  r = await call("photo.thumb", { token: ivan, id: ph1, done: true }); assert.equal(r.status, 400, "без файла не засчитывается");
+  globalThis.__devPhotos.set(`photos/${ph1}_t.jpg`, {});
+  r = await call("photo.thumb", { token: ivan, id: ph1, done: true }); assert.equal(r.ok, true);
+  r = await call("photo.list", { token: maria }); assert.ok(r.photos.every((p) => p.thumb), "теперь миниатюры у всех");
   r = await call("photo.vote", { token: ivan, id: ph1 }); assert.equal(r.status, 400, "за своё фото нельзя");
   r = await call("photo.vote", { token: ivan, id: ph2 }); assert.equal(r.my, ph2);
   r = await call("photo.vote", { token: oleg, id: ph2 });
@@ -370,6 +382,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.delete", { token: oleg, id: ph2 }); assert.equal(r.status, 403, "чужое фото не удалить");
   r = await call("photo.delete", { token: maria, id: ph2 }); assert.equal(r.photos.length, 1, "автор удаляет своё");
   assert.ok(!globalThis.__devPhotos.has(`photos/${ph2}.png`), "файл удалён");
+  assert.ok(!globalThis.__devPhotos.has(`photos/${ph2}_t.jpg`), "миниатюра удалена");
   r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
   assert.equal(r.photos[0].votes, 1);
 

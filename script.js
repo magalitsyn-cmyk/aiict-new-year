@@ -1139,7 +1139,7 @@ const MAX_SIDE = 2560;
 async function loadPhotos(album) {
   const body = $(`#${album}Body`);
   if (!albums[album].state) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
-  try { albums[album].state = await api("photo.list", { album }); renderPhotos(album); }
+  try { albums[album].state = await api("photo.list", { album }); renderPhotos(album); backfillThumbs(album); }
   catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
 }
 
@@ -1173,7 +1173,7 @@ function renderPhotos(album, msg = "", isErr = false) {
       const leader = top > 0 && p.votes === top;
       const voted = p.id === my;
       return `<figure class="${leader ? "leader" : ""} ${p.mine ? "mine" : ""}">
-        <a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Фото: ${p.name ? esc(p.name) : "автор скрыт"}" loading="lazy"></a>
+        <a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.thumb || p.url)}" alt="Фото: ${p.name ? esc(p.name) : "автор скрыт"}" loading="lazy" decoding="async"></a>
         ${leader ? `<span class="crown" title="Лидер голосования">🏆</span>` : ""}
         ${p.canDelete ? `<button class="ph-del" data-ph-del="${esc(p.id)}" aria-label="Удалить фото">✕</button>` : ""}
         <figcaption>
@@ -1220,6 +1220,53 @@ async function prepareImage(file) {
   return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("не удалось обработать"))), "image/jpeg", 0.9));
 }
 
+// Загрузка файла в хранилище по подписанной ссылке (Cache-Control входит в подпись)
+async function putFile(url, blob, type, cache) {
+  const headers = { "Content-Type": type };
+  if (cache) headers["Cache-Control"] = cache;
+  let res;
+  try { res = await fetch(url, { method: "PUT", body: blob, headers }); }
+  catch { throw new Error("нет связи с хранилищем"); }
+  if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
+}
+
+// Миниатюра для сетки альбома: ~480 px по короткой стороне (ячейка квадратная, края обрезаются), JPEG
+const THUMB_SIDE = 480;
+async function makeThumb(blob) {
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, THUMB_SIDE / Math.min(bmp.width, bmp.height), 1200 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(bmp.width * scale));
+  c.height = Math.max(1, Math.round(bmp.height * scale));
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("не удалось сделать миниатюру"))), "image/jpeg", 0.8));
+}
+
+// Фото, загруженные до появления миниатюр: браузер автора или администратора делает их сам, по одной, в фоне
+const thumbTried = new Set();
+let thumbQueue = Promise.resolve();
+function backfillThumbs(album) {
+  const todo = (albums[album].state?.photos || []).filter((p) => !p.thumb && p.canDelete && !thumbTried.has(p.id));
+  if (!todo.length) return;
+  todo.forEach((p) => thumbTried.add(p.id));
+  thumbQueue = thumbQueue.then(async () => {
+    let made = 0;
+    for (const p of todo) {
+      try {
+        const res = await fetch(p.url, { mode: "cors" });
+        if (!res.ok) continue;
+        const thumb = await makeThumb(await res.blob());
+        const r = await api("photo.thumb", { id: p.id });
+        if (r.url) { await putFile(r.url, thumb, "image/jpeg", r.cache); await api("photo.thumb", { id: p.id, done: true }); }
+        made++;
+      } catch { /* не вышло — останется оригинал */ }
+    }
+    // Тихо обновляем альбом, если он открыт и ничего не загружается
+    if (made && !albums[album].busy) loadPhotos(album);
+  });
+}
+
 async function uploadPhotos(album, files) {
   const A = albums[album];
   A.busy = true;
@@ -1231,11 +1278,10 @@ async function uploadPhotos(album, files) {
     try {
       const blob = await prepareImage(file);
       const type = blob.type || "image/jpeg";
-      const { id, url } = await api("photo.upload", { type, album });
-      let res;
-      try { res = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": type } }); }
-      catch { throw new Error("нет связи с хранилищем"); }
-      if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
+      const { id, url, thumbUrl, cache } = await api("photo.upload", { type, album });
+      await putFile(url, blob, type, cache);
+      // Миниатюра для сетки: не получилось — не страшно, покажем оригинал
+      if (thumbUrl) await makeThumb(blob).then((t) => putFile(thumbUrl, t, "image/jpeg", cache)).catch(() => {});
       A.state = await api("photo.add", { id });
       done++;
     } catch (e) {
@@ -1357,11 +1403,8 @@ async function uploadKid(file) {
   try {
     const blob = await prepareImage(file);
     const type = blob.type || "image/jpeg";
-    const { id, url } = await api("kids.upload", { type });
-    let res;
-    try { res = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": type } }); }
-    catch { throw new Error("нет связи с хранилищем"); }
-    if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
+    const { id, url, cache } = await api("kids.upload", { type });
+    await putFile(url, blob, type, cache);
     kidsState = await api("kids.add", { id });
     kidsBusy = false;
     renderKids("✓ Фото загружено");
