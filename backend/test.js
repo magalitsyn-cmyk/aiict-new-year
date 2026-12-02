@@ -290,6 +290,18 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
   assert.equal(r.photos[0].votes, 1);
 
+  // Push о задании дня: текст задания и подготовка к следующему дню
+  {
+    const { dayPushPayload } = require("./index.js")._internal;
+    const D = require("./data.js");
+    const i = D.DAYS.findIndex((d) => d.d === 4);
+    const p = dayPushPayload(D.DAYS[i], D.DAYS[i + 1]);
+    assert.ok(p.title.includes("4 декабря") && p.body.startsWith("Задание:"), "уведомление о задании дня");
+    assert.ok(p.body.includes("К следующему дню (7 дек.): Бумага и ножницы"), "подготовка к следующему дню");
+    const last = dayPushPayload(D.DAYS[D.DAYS.length - 1], undefined);
+    assert.ok(!last.body.includes("К следующему"), "30 декабря без подготовки");
+  }
+
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
 

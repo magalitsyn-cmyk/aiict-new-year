@@ -656,23 +656,35 @@ async function sendPush(filter, payload) {
   return { sent: results.filter((r) => r.status === "fulfilled").length, total: subs.length };
 }
 
-// Ежедневное уведомление (таймер в 09:00 по Москве, пн–пт)
+// Последний день рассылки напоминаний о задании дня
+const PUSH_LAST_DAY = 30;
+const cut = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
+// Текст уведомления: какое задание сегодня и что подготовить к следующему дню
+function dayPushPayload(day, next) {
+  const task = [day.text, ...(day.list || [])].join(" ");
+  let body = `Задание: ${cut(task, 170)}`;
+  if (day.d === D.LETTERS_OPEN_DAY - 1) body += " Последний день, чтобы написать письмо Деду Морозу!";
+  else if (day.d === D.VOTE_RESULTS_DAY - 1) body += " Сегодня последний день, чтобы проголосовать или изменить голос!";
+  if (next && next.prep) body += `\nК следующему дню (${next.d} дек.): ${cut(next.prep, 90)}`;
+  return { title: `${day.emoji} ${day.d} декабря — ${day.title}`, body, tag: `day-${day.d}`, url: SITE };
+}
+
+// Ежедневное уведомление (таймер в 09:30 по Москве, каждый день; в дни без события — пропуск)
 async function dailyPush() {
   const m = new Date(now().getTime() + MSK);
   if (m.getUTCFullYear() !== D.YEAR || m.getUTCMonth() !== 11) return { skipped: "не декабрь" };
-  const day = D.DAYS.find((d) => d.d === m.getUTCDate());
-  if (!day) return { skipped: "нет события" };
-  let body = day.text.length > 160 ? day.text.slice(0, 157) + "…" : day.text;
+  if (m.getUTCDate() > PUSH_LAST_DAY) return { skipped: "рассылка закончена" };
+  const i = D.DAYS.findIndex((d) => d.d === m.getUTCDate());
+  if (i < 0) return { skipped: "нет события" };
+  const day = D.DAYS[i];
+  const payload = dayPushPayload(day, D.DAYS[i + 1]);
   if (day.d === D.VOTE_RESULTS_DAY) {
     const t = await tally();
     const w = (arr) => (arr.length ? arr.filter((x) => x.votes === arr[0].votes).map((x) => x.name).join(", ") : "—");
-    body = `Дед Мороз: ${w(t.dm)}. Снегурочка: ${w(t.sn)}.`;
-  } else if (day.d === D.LETTERS_OPEN_DAY - 1) {
-    body += " Последний день, чтобы написать письмо Деду Морозу!";
-  } else if (day.d === D.VOTE_RESULTS_DAY - 1) {
-    body += " Сегодня последний день, чтобы проголосовать или изменить голос!";
+    payload.body = `Дед Мороз: ${w(t.dm)}. Снегурочка: ${w(t.sn)}.\n` + payload.body;
   }
-  return sendPush(() => true, { title: `${day.emoji} ${day.title}`, body, tag: `day-${day.d}`, url: SITE });
+  return sendPush(() => true, payload);
 }
 
 /* ===== Администрирование ===== */
@@ -857,4 +869,4 @@ module.exports.handler = async (event) => {
     return { statusCode: e.status || 500, headers: HEADERS, body: JSON.stringify({ error: e instanceof HttpError ? e.message : "Ошибка сервера, попробуйте ещё раз" }) };
   }
 };
-module.exports._internal = { dailyPush, tally, presign };
+module.exports._internal = { dailyPush, dayPushPayload, tally, presign };
