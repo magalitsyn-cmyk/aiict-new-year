@@ -75,6 +75,11 @@ if [ -z "$CUR" ]; then
     --invoke-function-id "$FID" --invoke-function-service-account-id "$SA_ID" >/dev/null
   echo "Таймер создан: $CRON (UTC)"
 fi
+# Разовое уведомление 2 декабря 2026 в 10:30 МСК (07:30 UTC) — запуск новой рассылки
+if ! yc serverless trigger get --name aiict-once-1202 >/dev/null 2>&1; then
+  yc serverless trigger create timer --name aiict-once-1202 --cron-expression '30 7 2 12 ? 2026' \
+    --invoke-function-id "$FID" --invoke-function-service-account-id "$SA_ID" >/dev/null && echo "Разовый таймер 02.12 10:30 МСК создан" || echo "::warning::Разовый таймер не создан"
+fi
 echo "::endgroup::"
 
 rm -f "$RUNNER_TEMP/sa.json"
