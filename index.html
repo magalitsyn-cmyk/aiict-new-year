@@ -33,6 +33,7 @@
       <a href="#photos" data-view="photos" data-api>📸 Фото</a>
       <a href="#kids" data-view="kids" data-api>👶 Угадайка</a>
       <a href="#quiz" data-view="quiz" data-api>🌍 Викторина</a>
+      <a href="#flakes" data-view="flakes" data-api>❄️ Снежинки</a>
       <a href="#trees" data-view="trees" data-api>🎄 Ёлки</a>
       <a href="#board" data-view="board" data-api>🏆 Доска</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
@@ -82,6 +83,7 @@
       <section class="tiles" aria-label="Разделы">
         <a class="tile t-playlist" href="#playlist" data-api><span class="t-ico">🎶</span><b>Плейлист</b><small id="tPlaylist">Новогодние песни</small></a>
         <a class="tile t-photos" href="#photos" data-api><span class="t-ico">📸</span><b>Фотоальбом</b><small id="tPhotos">Фото и голосование</small></a>
+        <a class="tile t-flakes" href="#flakes" data-api><span class="t-ico">❄️</span><b>Снежинки</b><small id="tFlakes">Анонимное голосование</small></a>
         <a class="tile t-kids" href="#kids" data-api><span class="t-ico">👶</span><b>Угадай, кто это</b><small id="tKids">Детские фото с утренника</small></a>
         <a class="tile t-quiz" href="#quiz" data-api><span class="t-ico">🌍</span><b>Викторина</b><small id="tQuiz">Новый год по всему миру</small></a>
         <a class="tile t-trees" href="#trees" data-api><span class="t-ico">🎄</span><b>Ёлки</b><small id="tTrees">Ёлка из подручного</small></a>
@@ -156,6 +158,19 @@
         <p class="muted" id="quizDates"></p>
       </section>
       <div id="quizBody"></div>
+    </div>
+  </div>
+
+  <!-- Альбом «Снежинки» -->
+  <div class="view" id="view-flakes" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">❄️ Снежинки</h2>
+        <p>Вырезаем свою снежинку, клеим её на окно, фотографируем и загружаем сюда — <b>одно фото на человека</b>.</p>
+        <p class="muted small">Голосование анонимное: авторов снежинок не видно, а кто за кого голосовал, не узнает никто.
+          Один голос на человека, его можно перенести. За свою снежинку голосовать нельзя. Автору самой красивой — <b>приз</b>! 🎁</p>
+      </section>
+      <div id="flakesBody"></div>
     </div>
   </div>
 
