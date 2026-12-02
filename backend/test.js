@@ -37,6 +37,19 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("push.subscribe", { token: ivan, sub: psub, chat: false }); assert.equal(r.chat, false);
   await call("push.unsubscribe", { token: ivan, endpoint: psub.endpoint });
 
+  // Чат: удалить можно только своё сообщение, остальные узнают об удалении при опросе
+  const cm1 = (await call("chat.send", { token: ivan, text: "дубль" })).message.id;
+  const cm2 = (await call("chat.send", { token: ivan, text: "дубль" })).message.id;
+  const cAfter = (await call("chat.list", { token: maria })).rx;
+  r = await call("chat.delete", { token: maria, id: cm2 }); assert.equal(r.status, 403, "чужое сообщение не удалить");
+  r = await call("chat.delete", { token: ivan, id: cm2 }); assert.equal(r.status, 200);
+  r = await call("chat.list", { token: maria });
+  assert.ok(r.messages.some((m) => m.id === cm1) && !r.messages.some((m) => m.id === cm2), "удалённого нет в ленте");
+  r = await call("chat.list", { token: maria, after: cm2, rxAfter: cAfter });
+  assert.ok(r.reactions[cm2]?.deleted, "клиенты узнают об удалении");
+  r = await call("chat.react", { token: maria, id: cm2, emoji: "👍" }); assert.equal(r.status, 404);
+  r = await call("chat.delete", { token: ivan, id: cm1 }); assert.equal(r.status, 200);
+
   // Старый аккаунт (до входа по одному PIN): находится по PIN-коду и попадает в индекс
   const salt = "00ff";
   await store.put({ pk: "user", sk: "старов|сергей", last: "Старов", first: "Сергей", salt,

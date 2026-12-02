@@ -1094,7 +1094,7 @@ async function chatList(u, { after, rxAfter }) {
     const latest = {};
     for (const r of rx) if (!latest[r.msg] || (r.v || 0) > (latest[r.msg].v || 0)) latest[r.msg] = r;
     const reactions = {};
-    for (const r of Object.values(latest)) reactions[r.msg] = { v: r.v || 0, list: reactOut(r.reactions) };
+    for (const r of Object.values(latest)) reactions[r.msg] = { v: r.v || 0, list: reactOut(r.reactions), ...(r.deleted ? { deleted: true } : {}) };
     return { messages: messages.map(msgOut), reactions, rx: rx.length ? rx[rx.length - 1].sk : rxAfter ?? (await rxCursor()) };
   }
   const [last, rx] = await Promise.all([store.query("chat", { desc: true, limit: 100 }), rxCursor()]);
@@ -1138,6 +1138,18 @@ async function chatReact(u, { id, emoji }) {
   const ts = Date.now();
   await store.put({ pk: "chatrx", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, msg: m.sk, v: m.rv, reactions: r, ts });
   return { id: m.sk, rv: m.rv, reactions: reactOut(r) };
+}
+
+// Удалить своё сообщение (администратор — любое). В журнал chatrx пишется отметка с версией выше
+// любой реакции — по ней остальные клиенты убирают сообщение при опросе.
+async function chatDelete(u, { id }) {
+  const m = await store.get("chat", String(id || ""));
+  if (!m) return { id: String(id || ""), deleted: true };
+  if (m.uid !== u.sk && !isAdmin(u)) fail(403, "Удалять можно только свои сообщения");
+  await store.del("chat", m.sk);
+  const ts = Date.now();
+  await store.put({ pk: "chatrx", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, msg: m.sk, v: (m.rv || 0) + 1, deleted: true, ts });
+  return { id: m.sk, deleted: true };
 }
 
 /* ===== Push-уведомления (Web Push, VAPID) ===== */
@@ -1396,6 +1408,7 @@ async function route(req, ip) {
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "chat.react": return chatReact(u, req);
+    case "chat.delete": return chatDelete(u, req);
     case "push.subscribe": return pushSubscribe(u, req);
     case "push.unsubscribe": return pushUnsubscribe(u, req);
     case "passkey.options": return passkeyOptions(u);
