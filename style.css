@@ -725,13 +725,14 @@ html, body { overscroll-behavior-y: contain; }
 .dm-arm-wave { transform-box: view-box; transform-origin: 72px 124px; animation: dm-wave .45s ease-in-out infinite alternate; }
 .dm-bubble {
   position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
-  white-space: nowrap; background: #fff; color: #7a1010; font-weight: 700; font-size: .85rem;
-  padding: 4px 10px; border-radius: 12px; margin-bottom: 2px;
-  animation: dm-bubble 2.8s ease-in-out infinite;
+  width: max-content; max-width: 210px; text-align: center; line-height: 1.25;
+  background: #fff; color: #7a1010; font-weight: 700; font-size: .85rem;
+  padding: 5px 10px; border-radius: 12px; margin-bottom: 2px;
+  animation: dm-bubble 4s ease-in-out infinite;
 }
 @keyframes dm-step { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-6px) rotate(3deg); } }
 @keyframes dm-wave { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
-@keyframes dm-bubble { 0%, 100% { opacity: 0; } 15%, 75% { opacity: 1; } }
+@keyframes dm-bubble { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
 @media (max-width: 899px) {
   .dm-walk { width: 80px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 }
