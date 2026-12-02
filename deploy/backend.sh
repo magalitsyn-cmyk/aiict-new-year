@@ -31,10 +31,15 @@ for i in $(seq 1 60); do
   echo "Статус базы: $st, ждём…"; sleep 5
 done
 # Лимит пропускной способности serverless-базы: при низком лимите опрос чата всеми участниками
-# упирается в него, и запросы получают «ошибку сервера». Поднимаем до 100 RU/s (оплата — по факту).
-echo "Настройки serverless: $(yc ydb database get --name "$DB" --format json | jq -c '.serverless_database // {}')"
-yc ydb database update --name "$DB" --sls-throttling-rcu 100 >/dev/null \
-  && echo "Лимит RU/s: 100" || echo "::warning::Не удалось изменить лимит RU/s базы — проверьте в консоли (YDB → $DB → Ограничения)"
+# упирается в него, и запросы получают «ошибку сервера». Если лимит задан и ниже 1000 RU/s —
+# поднимаем; если не задан (без ограничения) — не трогаем. Оплата — по факту запросов.
+SLS=$(yc ydb database get --name "$DB" --format json | jq -c '.serverless_database // {}')
+echo "Настройки serverless: $SLS"
+RCU=$(jq -r '.throttling_rcu_limit // 0' <<<"$SLS")
+if [ "$RCU" -gt 0 ] && [ "$RCU" -lt 1000 ]; then
+  yc ydb database update --name "$DB" --sls-throttling-rcu 1000 >/dev/null \
+    && echo "Лимит RU/s: $RCU → 1000" || echo "::warning::Не удалось изменить лимит RU/s базы — проверьте в консоли (YDB → $DB)"
+fi
 DOCAPI=$(yc ydb database get --name "$DB" --format json | jq -r .document_api_endpoint)
 echo "Document API: $DOCAPI"
 if ! aws dynamodb describe-table --table-name aiict --endpoint-url "$DOCAPI" >/dev/null 2>&1; then
