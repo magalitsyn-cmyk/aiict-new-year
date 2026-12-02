@@ -414,6 +414,87 @@ async function letterDelete(u) {
   return letterGet(u);
 }
 
+/* ===== Комплимент по жребию ===== */
+// Жребий (kdraw, sk = id тянувшего) — { to }: тянется один раз, комплимент этому человеку обязателен.
+// Комплименты (kompl, sk = "автор>адресат") — один на пару, текст можно изменить. Адресат видит только текст:
+// ни автора, ни времени отправки. Чужие комплименты не видит никто, включая администратора.
+const KOMPL_AT = Date.UTC(D.YEAR, 11, D.KOMPL_DAY) - MSK;
+const komplOpen = () => now().getTime() >= KOMPL_AT;
+const komplKey = (from, to) => `${from}>${to}`;
+// Непрозрачный id полученного комплимента: по нему клиент отмечает новые, но не узнаёт автора
+const komplId = (c) => crypto.createHmac("sha256", "kompl").update(c.sk).digest("hex").slice(0, 16);
+
+async function komplGet(u) {
+  const [draw, all, users] = await Promise.all([store.get("kdraw", u.sk), store.query("kompl"), listUsers()]);
+  const names = new Map(users.map((x) => [x.id, x.name]));
+  const target = draw && names.has(draw.to) ? draw.to : null;
+  const sent = all.filter((c) => c.from === u.sk && names.has(c.to));
+  const mustDone = !!target && sent.some((c) => c.to === target);
+  const byNew = (a, b) => (b.at || 0) - (a.at || 0);
+  return {
+    open: komplOpen(), opensAt: KOMPL_AT, total: all.length,
+    draw: target ? { id: target, name: names.get(target) } : null,
+    mustDone,
+    sent: sent.sort(byNew).map((c) => ({ to: c.to, name: names.get(c.to), text: c.text, must: c.to === target })),
+    received: all.filter((c) => c.to === u.sk).sort(byNew).map((c) => ({ id: komplId(c), text: c.text, must: !!c.must })),
+    // Остальным коллегам можно писать по желанию — после обязательного комплимента
+    people: mustDone ? users.filter((x) => x.id !== u.sk) : [],
+  };
+}
+
+async function komplDraw(u) {
+  if (!komplOpen()) fail(403, `Жребий откроется ${D.KOMPL_DAY} декабря`);
+  const users = await listUsers();
+  const ids = new Set(users.map((x) => x.id));
+  const prev = await store.get("kdraw", u.sk);
+  if (prev && ids.has(prev.to)) return komplGet(u); // жребий тянут один раз
+  const others = users.filter((x) => x.id !== u.sk);
+  if (!others.length) fail(400, "Пока некому писать: других участников ещё нет");
+  // Чтобы каждому достался хотя бы один обязательный комплимент, тянем из тех, кого вытягивали реже всех;
+  // среди них — сначала тех, кто сам ещё не тянул (так последнему не останется только он сам)
+  const draws = (await store.query("kdraw")).filter((d) => d.sk !== u.sk && ids.has(d.to));
+  const times = new Map(), drew = new Set(draws.map((d) => d.sk));
+  for (const d of draws) times.set(d.to, (times.get(d.to) || 0) + 1);
+  const min = Math.min(...others.map((x) => times.get(x.id) || 0));
+  let pool = others.filter((x) => (times.get(x.id) || 0) === min);
+  if (pool.some((x) => !drew.has(x.id))) pool = pool.filter((x) => !drew.has(x.id));
+  const to = pool[crypto.randomInt(pool.length)].id;
+  try { await store.put({ pk: "kdraw", sk: u.sk, to, at: Date.now() }, prev ? {} : { ifNotExists: true }); }
+  catch (e) { if (e.code !== "EXISTS") throw e; } // повторное нажатие на другом устройстве — остаётся первый жребий
+  return komplGet(u);
+}
+
+async function komplSend(u, { to, text }) {
+  if (!komplOpen()) fail(403, `Комплименты откроются ${D.KOMPL_DAY} декабря`);
+  const t = String(text || "").trim();
+  if (t.length < 3) fail(400, "Напишите хотя бы пару слов");
+  if (t.length > 1000) fail(400, "Комплимент длиннее 1000 символов");
+  to = String(to || "");
+  if (to === u.sk) fail(400, "Комплимент себе — это прекрасно, но здесь пишем коллегам");
+  if (!(await store.get("user", to))) fail(404, "Коллега не найден");
+  const draw = await store.get("kdraw", u.sk);
+  if (!draw) fail(400, "Сначала вытяните жребий");
+  const must = to === draw.to;
+  if (!must && !(await store.get("kompl", komplKey(u.sk, draw.to)))) fail(400, "Сначала напишите обязательный комплимент — тому, кого вытянули по жребию");
+  const prev = await store.get("kompl", komplKey(u.sk, to));
+  await store.put({ pk: "kompl", sk: komplKey(u.sk, to), from: u.sk, to, text: t, must, at: prev?.at || Date.now() });
+  if (!prev) {
+    // Уведомление адресату — без имени автора
+    try {
+      await sendPush((s) => s.uid === to, { title: "💌 Вам комплимент!", tag: "kompl", url: SITE + "#kompl",
+        body: "Кто-то из коллег написал вам анонимный тёплый комплимент. Прочитать его можете только вы." });
+    } catch (e) { console.error("kompl push", e); }
+  }
+  return komplGet(u);
+}
+
+async function komplDelete(u, { to }) {
+  const draw = await store.get("kdraw", u.sk);
+  if (draw && draw.to === to) fail(400, "Обязательный комплимент удалить нельзя, но его можно изменить");
+  await store.del("kompl", komplKey(u.sk, String(to || "")));
+  return komplGet(u);
+}
+
 /* ===== Новогодний плейлист (Яндекс Музыка) ===== */
 // Одна песня на человека; ссылку можно заменить или удалить. Список видят все.
 const YM_HOST = /^(?:www\.)?music\.yandex\.(?:ru|com|by|kz|uz)$/;
@@ -886,15 +967,18 @@ async function dailyPush() {
 function requireAdmin(u) { if (!isAdmin(u)) fail(403, "Доступно только администратору"); }
 
 async function adminUsers() {
-  const [users, votes, letters] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter")]);
+  const [users, votes, letters, draws, kompls] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter"),
+    store.query("kdraw"), store.query("kompl")]);
   // Только факт участия — за кого голосовали и что написали, администратор не видит
   const voted = new Set(votes.filter((v) => v.dm || v.sn).map((v) => v.sk));
   const wrote = new Set(letters.map((l) => l.sk));
+  // Комплимент: только «обязательный написан» — кому и что, не видно
+  const komplDone = new Set(draws.filter((d) => kompls.some((c) => c.sk === komplKey(d.sk, d.to))).map((d) => d.sk));
   return {
     users: users.map((u) => ({
       id: u.sk, name: displayName(u), at: u.at || null, admin: isAdmin(u) || undefined,
       mustChange: !!u.mustChange || undefined,
-      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk),
+      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk), kompl: komplDone.has(u.sk),
     })).sort((a, b) => a.name.localeCompare(b.name, "ru")),
   };
 }
@@ -919,15 +1003,17 @@ async function adminResetPin(admin, { id }) {
   console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
   return { pin, name: displayName(u) };
 }
-// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+// Удаление учётной записи вместе с голосом, письмом, комплиментами, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs, kid] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk)]);
+  const [subs, creds, songs, kid, kompls] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
+    store.query("kompl")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
-    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("kdraw", u.sk),
+    ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -1020,6 +1106,10 @@ async function route(req, ip) {
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u);
+    case "kompl.get": return komplGet(u);
+    case "kompl.draw": return komplDraw(u);
+    case "kompl.send": return komplSend(u, req);
+    case "kompl.delete": return komplDelete(u, req);
     case "song.list": return songList(u);
     case "song.lookup": return songLookup(req);
     case "song.add": case "song.set": return songAdd(u, req);

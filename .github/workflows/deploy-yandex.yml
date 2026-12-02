@@ -57,7 +57,7 @@ jobs:
       - name: Загрузка сайта
         run: |
           mkdir -p dist
-          cp -r index.html version.js style.css script.js data.js config.js sw.js manifest.webmanifest icons img dist/
+          cp -r index.html version.js style.css script.js data.js emoji.js config.js sw.js manifest.webmanifest icons img dist/
           if [ -n "${API_URL:-}" ]; then
             echo "window.AIICT_API = \"$API_URL\";" > dist/config.js
           fi
