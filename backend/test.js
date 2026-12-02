@@ -497,6 +497,24 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   assert.deepEqual(r.results.zen, []); assert.ok(!JSON.stringify(r.results).match(/voter|uid|picks/));
   r = await call("oscar.set", { token: ivan, picks: { zen: mariaId } }); assert.equal(r.status, 403, "после закрытия нельзя");
 
+  // Турнир по дартсу: в таблице все зарегистрированные, очки заносит только администратор
+  r = await call("darts.get", { token: ivan });
+  assert.ok(r.rows.some((x) => x.id === mariaId) && r.rows.some((x) => x.me && x.id === ivanId), "все участники в таблице");
+  assert.ok(r.rows.every((x) => x.score === null)); assert.ok(!r.canEdit); assert.equal(r.throws, 20);
+  r = await call("darts.set", { token: ivan, id: ivanId, score: 500 }); assert.equal(r.status, 403, "только администратор");
+  r = await ac("darts.set", { token: admin, id: ivanId, score: 1201 }); assert.equal(r.status, 400, "больше 1200 не бывает");
+  r = await ac("darts.set", { token: admin, id: ivanId, score: 12.5 }); assert.equal(r.status, 400);
+  r = await ac("darts.set", { token: admin, id: "нет|такого", score: 10 }); assert.equal(r.status, 404);
+  await ac("darts.set", { token: admin, id: ivanId, score: 410 });
+  await ac("darts.set", { token: admin, id: mariaId, score: 410 });
+  r = await ac("darts.set", { token: admin, id: olegId, score: "385" }); assert.ok(r.canEdit);
+  assert.deepEqual(r.rows.slice(0, 3).map((x) => [x.score, x.place]), [[410, 1], [410, 1], [385, 3]], "ничья — одно место");
+  assert.equal(r.played, 3);
+  r = await ac("darts.set", { token: admin, id: olegId, score: null }); assert.equal(r.played, 2, "результат можно стереть");
+  r = await call("darts.get", { token: maria }); assert.equal(r.rows[0].score, 410);
+  const dartsNew = (await call("register", { last: "Дартсов", first: "Новичок", pin: "818181" }, "9.9.9.9")).token;
+  r = await call("darts.get", { token: dartsNew }); assert.ok(r.rows.find((x) => x.me && x.score === null), "новый участник сразу в таблице");
+
   // День оглашения
   process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
   r = await call("vote.get", { token: maria });

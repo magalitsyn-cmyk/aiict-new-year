@@ -166,6 +166,19 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-trees { background: linear-gradient(150deg, rgba(60, 170, 80, .2), var(--card) 70%); }
 .t-kompl { background: linear-gradient(150deg, rgba(255, 110, 150, .16), var(--card) 70%); }
 .t-oscar { background: linear-gradient(150deg, rgba(255, 200, 60, .17), var(--card) 70%); }
+.t-darts { background: linear-gradient(150deg, rgba(255, 90, 90, .16), var(--card) 70%); }
+.darts-lead { display: flex; gap: 14px; align-items: center; }
+.darts-lead > span { font-size: 2.2rem; }
+table.darts { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.darts th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.darts td { padding: 8px; border-bottom: 1px solid rgba(255, 255, 255, .06); vertical-align: middle; overflow-wrap: anywhere; }
+.darts th:first-child, .darts td:first-child { width: 3.5em; text-align: center; }
+.darts th:last-child, .darts td:last-child { width: 6.5em; text-align: right; }
+.darts tr.win td { color: var(--gold); font-weight: 700; }
+.darts tr.me td { background: rgba(255, 255, 255, .04); }
+.darts-st:empty { display: none; }
+.darts-in { width: 6em; text-align: right; padding: 6px 8px; }
+.darts-in::-webkit-inner-spin-button { display: none; }
 .t-progress { grid-column: auto; } /* 11 разделов + прогресс = ровно 6 × 2 */
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }

@@ -347,6 +347,32 @@ async function oscarSet(u, { picks }) {
   return oscarGet(u);
 }
 
+/* ===== Турнир по дартсу ===== */
+// Запись darts, sk = участник, score = сумма очков за DARTS_THROWS бросков. В таблице — все зарегистрированные:
+// новый пользователь появляется в ней сам. Результаты видят все, заносит и исправляет только администратор.
+async function dartsGet(u) {
+  const [scores, users] = await Promise.all([store.query("darts"), store.query("user")]);
+  const by = new Map(scores.map((s) => [s.sk, s.score]));
+  const rows = users.map((x) => ({ id: x.sk, name: displayName(x), score: by.has(x.sk) ? by.get(x.sk) : null,
+    joined: (x.joined || []).includes(D.DARTS_DAY), ...(x.sk === u.sk ? { me: true } : {}) }))
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name, "ru"));
+  // Места: при равенстве очков — одно место на всех (1, 1, 3…)
+  rows.forEach((r, i) => { if (r.score != null) r.place = i && rows[i - 1].score === r.score ? rows[i - 1].place : i + 1; });
+  return { throws: D.DARTS_THROWS, max: D.DARTS_MAX, rows, played: rows.filter((r) => r.score != null).length,
+    ...(isAdmin(u) ? { canEdit: true } : {}) };
+}
+async function dartsSet(admin, { id, score }) {
+  const u = await targetUser(id);
+  if (score == null || score === "") await store.del("darts", u.sk);
+  else {
+    const n = Number(score);
+    if (!Number.isInteger(n) || n < 0 || n > D.DARTS_MAX) fail(400, `Очки — целое число от 0 до ${D.DARTS_MAX}`);
+    await store.put({ pk: "darts", sk: u.sk, score: n, at: Date.now(), by: admin.sk });
+  }
+  console.log(`admin ${admin.sk}: darts ${u.sk} = ${score ?? "—"}`);
+  return dartsGet(admin);
+}
+
 /* ===== Викторина «Новый год по всему миру» ===== */
 // Каждому — свои 10 вопросов из банка (backend/quiz.js). Вопросы приходят по одному, правильный ответ
 // клиент узнаёт только после своего ответа. Время на вопрос считает сервер: опоздавший ответ не засчитывается.
@@ -1124,7 +1150,7 @@ async function adminDelete(admin, { id }) {
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
-    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("kdraw", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...mine(stickers).map((x) => store.del("sticker", x.sk)),
@@ -1215,6 +1241,8 @@ async function route(req, ip) {
     case "vote.set": return voteSet(u, req);
     case "oscar.get": return oscarGet(u);
     case "oscar.set": return oscarSet(u, req);
+    case "darts.get": return dartsGet(u);
+    case "darts.set": requireAdmin(u); return dartsSet(u, req);
     case "quiz.get": return quizGet(u);
     case "quiz.start": return quizStart(u, req);
     case "quiz.answer": return quizAnswer(u, req);
