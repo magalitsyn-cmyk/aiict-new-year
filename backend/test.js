@@ -438,6 +438,37 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:00 не начать");
   r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
 
+  // Комплимент по жребию
+  r = await call("kompl.draw", { token: ivan }); assert.equal(r.status, 403, "до 16 декабря жребий закрыт");
+  process.env.NOW_OVERRIDE = "2026-12-16T09:00:00+03:00";
+  r = await call("kompl.get", { token: ivan }); assert.equal(r.open, true); assert.equal(r.draw, null); assert.deepEqual(r.people, []);
+  r = await call("kompl.send", { token: ivan, to: mariaId, text: "Ты молодец" }); assert.equal(r.status, 400, "без жребия нельзя");
+  r = await call("kompl.draw", { token: ivan }); assert.ok(r.draw && r.draw.id !== ivanId); assert.equal(r.mustDone, false);
+  r = await call("kompl.draw", { token: ivan }); assert.equal(r.draw.id, (await store.get("kdraw", ivanId)).to, "жребий тянут один раз");
+  // Дальше для определённости считаем, что Иван вытянул Марию
+  await store.put({ ...(await store.get("kdraw", ivanId)), to: mariaId });
+  const ivTo = mariaId, other = olegId;
+  r = await call("kompl.send", { token: ivan, to: other, text: "Вне очереди" }); assert.equal(r.status, 400, "сначала обязательный");
+  r = await call("kompl.send", { token: ivan, to: ivanId, text: "Я лучший" }); assert.equal(r.status, 400, "не себе");
+  r = await call("kompl.send", { token: ivan, to: ivTo, text: "С тобой любая задача решается легко!" });
+  assert.equal(r.mustDone, true); assert.equal(r.sent.length, 1); assert.equal(r.sent[0].must, true); assert.ok(r.people.length >= 2);
+  r = await call("kompl.delete", { token: ivan, to: ivTo }); assert.equal(r.status, 400, "обязательный не удалить");
+  r = await call("kompl.send", { token: ivan, to: other, text: "Спасибо за помощь с проектом" }); assert.equal(r.sent.length, 2);
+  r = await call("kompl.send", { token: ivan, to: other, text: "Спасибо за помощь с проектом!" }); assert.equal(r.sent.length, 2, "один на пару — правка");
+  const ivToTok = maria, otherTok = oleg;
+  r = await call("kompl.get", { token: ivToTok });
+  assert.equal(r.received.length, 1); assert.equal(r.received[0].must, true); assert.ok(r.received[0].text.includes("любая задача"));
+  assert.ok(!JSON.stringify(r.received).match(/иванов|Иван|from|at"/), "автор комплимента не раскрывается");
+  r = await call("kompl.get", { token: otherTok }); assert.equal(r.received[0].text, "Спасибо за помощь с проектом!"); assert.equal(r.received[0].must, false);
+  r = await call("kompl.get", { token: admin }); assert.equal(r.received.length, 0, "чужие комплименты не видны");
+  r = await ac("admin.users", { token: admin }); assert.equal(r.users.find((x) => x.id === ivanId).kompl, true);
+  assert.ok(!JSON.stringify(r).includes("любая задача"), "администратор не видит текст");
+  r = await call("kompl.delete", { token: ivan, to: other }); assert.equal(r.sent.length, 1);
+  // Жребий старается никого не обделить: пока есть невытянутые, повторов нет
+  const toks = [maria, oleg, admin], got = [ivTo];
+  for (const tk of toks) { r = await call("kompl.draw", { token: tk }); got.push(r.draw.id); }
+  assert.equal(new Set(got).size, got.length, "каждый вытянул нового человека");
+
   // День оглашения
   process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
   r = await call("vote.get", { token: maria });

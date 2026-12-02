@@ -1,6 +1,6 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR } = window.AIICT;
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", board: "🏆 Приклеить стикер" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", kompl: "💌 Тянуть жребий", board: "🏆 Приклеить стикер" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +272,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "mail", "kompl", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -292,6 +292,7 @@ function showView(v) {
   if (v === "board") loadBoard();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
+  if (v === "kompl") loadKompl();
   if (v === "chat") openChat();
   if (v === "profile") { renderProfile(); renderBio(); }
   if (v === "admin") loadAdmin();
@@ -426,11 +427,19 @@ function renderTiles() {
     const cnt = `${mailState.count} ${plural(mailState.count, ["письмо", "письма", "писем"])}`;
     set("#tMail", mailState.open ? `Ящик открыт · ${cnt}` : mine ? "Ваше письмо в ящике ✓" : `Напишите письмо · в ящике ${cnt}`, !mailState.open && !mine);
   }
+  if (komplState) {
+    const k = komplState, n = k.received.length, fresh = komplNew().length;
+    const got = n ? `Вам ${n} ${plural(n, ["комплимент", "комплимента", "комплиментов"])}${fresh ? ` · новых ${fresh}` : ""}` : "";
+    // Имя вытянутого коллеги на главной не показываем: экран могут видеть другие
+    set("#tKompl", !k.open ? `Жребий откроется ${KOMPL_DAY} декабря` : !k.draw ? "Вытяните жребий" + (got ? ` · ${got}` : "")
+      : !k.mustDone ? "Напишите комплимент по жребию" : got || "Ваш комплимент отправлен ✓", (k.open && !k.mustDone) || fresh > 0);
+  }
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, bo] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("board.list")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list")]);
+  if (ko.status === "fulfilled") komplState = ko.value;
   if (bo.status === "fulfilled") boardState = bo.value;
   if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
@@ -1218,6 +1227,149 @@ function renderMail(msg = "", isErr = false) {
   });
 }
 
+/* ===== Комплимент по жребию ===== */
+let komplState = null;
+let komplEdit = null; // id коллеги, чей комплимент сейчас правим
+let komplBusy = false;
+// Какие полученные комплименты уже прочитаны (на этом устройстве) — новые подсвечиваем
+const komplSeen = () => new Set(store.get("aiict-kompl-seen", []));
+const komplNew = () => { const seen = komplSeen(); return (komplState?.received || []).filter((c) => !seen.has(c.id)); };
+async function loadKompl() {
+  const body = $("#komplBody");
+  if (!komplState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { komplState = await api("kompl.get"); renderKompl(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+const komplForm = (to, text, label, extra = "") => `
+  <form class="kompl-form" data-to="${esc(to)}">
+    <textarea rows="4" maxlength="1000" placeholder="Например: с тобой любая задача решается легче, а день становится добрее…" aria-label="${esc(label)}">${esc(text || "")}</textarea>
+    <div class="row between"><span class="muted small">Без подписи — коллега не узнает, что это вы</span><span class="muted small kf-count"></span></div>
+    <div class="row"><button class="btn">${text ? "Сохранить" : "💌 Отправить комплимент"}</button>${extra}</div>
+  </form>`;
+function renderKompl(msg = "", isErr = false) {
+  const k = komplState;
+  const body = $("#komplBody");
+  const n = k.received.length;
+  $("#komplInfo").textContent = !k.open ? `Жребий откроется ${KOMPL_DAY} декабря в 00:00.`
+    : `Коллеги уже написали ${k.total} ${plural(k.total, ["комплимент", "комплимента", "комплиментов"])}.`;
+  const status = `<p class="${isErr ? "error" : "ok"} center" role="status">${esc(msg)}</p>`;
+  const fresh = new Set(komplNew().map((c) => c.id));
+  const received = `<section class="panel kompl-inbox">
+      <h2>💌 Комплименты для вас${n ? ` · ${n}` : ""}</h2>
+      ${n ? k.received.map((c) => `<article class="kompl-card${fresh.has(c.id) ? " new" : ""}">
+          ${fresh.has(c.id) ? `<span class="tag info">новый</span> ` : ""}<span class="tag">${c.must ? "🎩 по жребию" : "✨ по желанию"}</span>
+          <p class="l-text">${esc(c.text)}</p><p class="l-from">— кто-то из коллег</p></article>`).join("")
+        : `<p class="muted">${k.open ? "Пока комплиментов нет, но они обязательно будут ✨" : "Здесь появятся комплименты, которые напишут вам коллеги."}</p>`}
+    </section>`;
+  if (!k.open) { body.innerHTML = received; markKomplSeen(); return; }
+
+  let draw;
+  if (!k.draw) {
+    draw = `<section class="panel kompl-draw center">
+      <div class="hat" id="komplHat" aria-hidden="true">🎩</div>
+      <p>Нажмите кнопку — и жребий выберет коллегу, которому вы напишете комплимент. Вытянуть можно только один раз.</p>
+      <button class="btn wide" id="komplDraw">🎩 Тянуть жребий</button>
+    </section>`;
+  } else {
+    const mine = k.sent.find((c) => c.must);
+    const editing = !mine || komplEdit === k.draw.id;
+    draw = `<section class="panel kompl-draw">
+      <h2>🎩 Ваш жребий</h2>
+      <p class="kompl-name">${esc(k.draw.name)}</p>
+      ${editing ? `<p class="muted small">${mine ? "Измените комплимент:" : "Напишите этому коллеге тёплый комплимент — это обязательно 🙂"}</p>
+        ${komplForm(k.draw.id, mine?.text, "Комплимент по жребию", mine ? `<button type="button" class="btn secondary" data-cancel>Отмена</button>` : "")}`
+      : `<p class="ok">✓ Комплимент отправлен</p><p class="l-text">${esc(mine.text)}</p>
+        <button class="btn secondary" data-edit="${esc(k.draw.id)}">✏️ Изменить</button>`}
+    </section>`;
+  }
+
+  let extra = "";
+  if (k.mustDone) {
+    const opt = k.sent.filter((c) => !c.must);
+    const sentTo = new Set(k.sent.map((c) => c.to));
+    const free = k.people.filter((p) => !sentTo.has(p.id));
+    extra = `<section class="panel kompl-extra">
+      <h2>✨ Комплименты по желанию</h2>
+      <p class="muted small">Напишите тёплые слова любому коллеге — тоже анонимно. Каждому можно написать один комплимент, его можно изменить или удалить.</p>
+      ${opt.map((c) => `<article class="kompl-card sent">
+        <p class="kompl-to">Для: <b>${esc(c.name)}</b></p>
+        ${komplEdit === c.to ? komplForm(c.to, c.text, `Комплимент для ${c.name}`, `<button type="button" class="btn secondary" data-cancel>Отмена</button>`)
+          : `<p class="l-text">${esc(c.text)}</p><div class="row"><button class="btn secondary" data-edit="${esc(c.to)}">✏️ Изменить</button>
+            <button class="btn secondary" data-del="${esc(c.to)}">Удалить</button></div>`}
+      </article>`).join("")}
+      ${free.length ? `<div class="kompl-new">
+        <label>Кому
+          <select id="komplTo"><option value="">Выберите коллегу…</option>${free.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+        </label>
+        <div id="komplNewForm"></div>
+      </div>` : `<p class="muted">Вы написали комплименты всем коллегам — вот это щедрость! 🎉</p>`}
+    </section>`;
+  }
+  body.innerHTML = status + draw + extra + received;
+  markKomplSeen();
+  bindKomplForms(body);
+  $("#komplDraw")?.addEventListener("click", komplDoDraw);
+  $("#komplTo")?.addEventListener("change", (e) => {
+    const box = $("#komplNewForm");
+    box.innerHTML = e.target.value ? komplForm(e.target.value, "", "Комплимент") : "";
+    bindKomplForms(box);
+    box.querySelector("textarea")?.focus();
+  });
+  body.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => { komplEdit = b.dataset.edit; renderKompl(); }));
+  body.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => { komplEdit = null; renderKompl(); }));
+  body.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Удалить этот комплимент?")) return;
+    try { komplState = await api("kompl.delete", { to: b.dataset.del }); renderKompl("Комплимент удалён"); }
+    catch (x) { renderKompl(x.message, true); }
+  }));
+}
+// Отмечаем полученные комплименты прочитанными, когда раздел открыт
+function markKomplSeen() {
+  if (currentView !== "kompl" || !komplState) return;
+  store.set("aiict-kompl-seen", [...new Set([...komplSeen(), ...komplState.received.map((c) => c.id)])]);
+}
+function bindKomplForms(root) {
+  root.querySelectorAll(".kompl-form").forEach((f) => {
+    const ta = f.querySelector("textarea"), cnt = f.querySelector(".kf-count");
+    const upd = () => { cnt.textContent = `${ta.value.length} / 1000`; };
+    ta.addEventListener("input", upd);
+    upd();
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (komplBusy) return;
+      komplBusy = true;
+      f.querySelector("button:not([type])").disabled = true;
+      const first = !komplState.mustDone;
+      try {
+        komplState = await api("kompl.send", { to: f.dataset.to, text: ta.value });
+        komplEdit = null;
+        renderKompl(first ? "✓ Комплимент отправлен! Теперь можно порадовать и других коллег 👇" : "✓ Комплимент отправлен");
+      } catch (x) {
+        const text = ta.value;
+        renderKompl(x.message, true);
+        const again = [...$("#komplBody").querySelectorAll(".kompl-form")].find((g) => g.dataset.to === f.dataset.to);
+        if (again) again.querySelector("textarea").value = text;
+      } finally { komplBusy = false; }
+    });
+  });
+}
+async function komplDoDraw() {
+  if (komplBusy) return;
+  komplBusy = true;
+  const btn = $("#komplDraw");
+  btn.disabled = true;
+  btn.textContent = "Тянем жребий…";
+  $("#komplHat")?.classList.add("shake");
+  try {
+    // Небольшая пауза для интриги, пока шляпа трясётся
+    const [res] = await Promise.all([api("kompl.draw"), new Promise((r) => setTimeout(r, 1400))]);
+    komplState = res;
+    komplBusy = false;
+    renderKompl(`Жребий выпал! Вы пишете комплимент: ${res.draw.name} 🎉`);
+    $(".kompl-form textarea")?.focus();
+  } catch (x) { komplBusy = false; renderKompl(x.message, true); }
+}
+
 /* ===== Общий чат ===== */
 let chatMsgs = [];
 let chatLast = null;
@@ -1596,7 +1748,7 @@ function renderAdmin() {
   const norm = (x) => x.toLowerCase().replace(/ё/g, "е");
   const q = norm($("#adminSearch").value.trim());
   const list = q ? all.filter((u) => norm(u.name).includes(q)) : all;
-  $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length}`;
+  $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length} · комплимент по жребию: ${all.filter((u) => u.kompl).length}`;
   const me = session.user.id;
   $("#adminBody").innerHTML = list.length ? list.map((u) => `
     <div class="panel u-row">
@@ -1607,6 +1759,7 @@ function renderAdmin() {
           ${u.mustChange ? `<span class="tag info">временный PIN</span>` : ""}
           ${u.voted ? `<span class="tag">🗳️ голосовал(а)</span>` : ""}
           ${u.letter ? `<span class="tag">✉️ письмо</span>` : ""}
+          ${u.kompl ? `<span class="tag">💌 комплимент</span>` : ""}
           ${u.at ? `<span class="tag">с ${fmtDate(u.at)}</span>` : ""}
         </div>
       </div>

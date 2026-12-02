@@ -164,7 +164,8 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-chat { background: linear-gradient(150deg, rgba(90, 209, 154, .13), var(--card) 70%); }
 .t-board { background: linear-gradient(150deg, rgba(255, 230, 120, .16), var(--card) 70%); }
 .t-trees { background: linear-gradient(150deg, rgba(60, 170, 80, .2), var(--card) 70%); }
-.t-progress { grid-column: auto; } /* 9 разделов + прогресс = ровно 5 × 2 */
+.t-kompl { background: linear-gradient(150deg, rgba(255, 110, 150, .16), var(--card) 70%); }
+.t-progress { grid-column: 1 / -1; } /* 10 разделов = ровно 5 × 2, прогресс — во всю ширину */
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }
@@ -235,7 +236,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .slide.active { opacity: 1; }
   .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
-  .t-progress { grid-column: 1 / -1; } /* 9 разделов = 3 × 3, прогресс — во всю ширину */
+  .t-progress { grid-column: span 2; } /* 10 разделов + прогресс на две клетки = ровно 3 × 4 */
 }
 
 /* ===== Разделы, вход, голосование, ящик, чат ===== */
@@ -367,6 +368,24 @@ select option { background: var(--bg-2); color: var(--fg); }
 .st-acts .clap.on { background: rgba(43, 36, 16, .78); color: #fff; }
 .st-acts .clap:disabled { cursor: default; opacity: .75; }
 .st-acts .clap b:empty { display: none; }
+
+/* Комплимент по жребию */
+.kompl-art { font-size: 72px; line-height: 1; }
+.kompl-draw .hat { font-size: 64px; line-height: 1.1; margin-bottom: 8px; display: inline-block; }
+.kompl-draw .hat.shake { animation: hat-shake .35s ease-in-out infinite; }
+@keyframes hat-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg) translateY(-4px); } 75% { transform: rotate(14deg) translateY(-4px); } }
+.kompl-draw p { margin-bottom: 10px; }
+.kompl-name { font-size: 1.6rem; font-weight: 800; color: var(--gold); }
+.kompl-form { display: grid; gap: 8px; margin-top: 8px; }
+.kompl-form textarea { resize: vertical; min-height: 110px; line-height: 1.5; }
+.kompl-extra, .kompl-inbox { display: grid; gap: 10px; }
+.kompl-extra h2, .kompl-inbox h2 { margin-bottom: 0; }
+.kompl-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: linear-gradient(160deg, rgba(255, 110, 150, .1), var(--card)); }
+.kompl-card.new { border-color: rgba(255, 110, 150, .6); }
+.kompl-card.sent { background: var(--card); }
+.kompl-to { font-size: .9rem; color: var(--muted); }
+.kompl-new { display: grid; gap: 8px; }
+.kompl-new label { display: grid; gap: 4px; }
 
 /* Плейлист */
 .song-form { display: grid; gap: 10px; }
@@ -501,6 +520,7 @@ select option { background: var(--bg-2); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .slide, .tile, .bar span, .sticker { transition: none; }
+  .kompl-draw .hat.shake { animation: none; }
   a.tile:hover { transform: none; }
 }
 

@@ -37,6 +37,7 @@
       <a href="#board" data-view="board" data-api>🏆 Доска</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
+      <a href="#kompl" data-view="kompl" data-api>💌 Комплименты</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
       <a href="#admin" data-view="admin" data-admin hidden>🛠️ Пользователи</a>
     </nav>
@@ -85,6 +86,7 @@
         <a class="tile t-board" href="#board" data-api><span class="t-ico">🏆</span><b>Доска итогов</b><small id="tBoard">Чем я горжусь в 2026 году</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
+        <a class="tile t-kompl" href="#kompl" data-api><span class="t-ico">💌</span><b>Комплименты</b><small id="tKompl">Комплимент по жребию</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
         <div class="tile t-progress">
           <span class="t-ico">⭐</span><b>Мой декабрь</b><small id="progressText"></small>
@@ -203,6 +205,24 @@
         <p class="muted" id="mailInfo"></p>
       </section>
       <div id="mailBody"></div>
+    </div>
+  </div>
+
+  <!-- Комплимент по жребию -->
+  <div class="view" id="view-kompl" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><span class="kompl-art" aria-hidden="true">💌</span></div>
+        <h2 class="view-title">Комплимент по жребию</h2>
+        <p>Нажмите кнопку и вытяните имя коллеги: ему вы пишете <b>обязательный</b> тёплый комплимент.
+          После этого можно написать комплименты и другим коллегам, сколько захочется.</p>
+        <ul class="rules">
+          <li>Всё анонимно: автор не подписывается, даже администратор не видит, кто кому что написал.</li>
+          <li>Комплимент читает только тот, кому он адресован.</li>
+        </ul>
+        <p class="muted" id="komplInfo"></p>
+      </section>
+      <div id="komplBody"></div>
     </div>
   </div>
 
