@@ -2,7 +2,7 @@
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
-  RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, DAY_MOVES_V, moveJoined,
+  RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
   FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
@@ -1416,6 +1416,7 @@ async function uploadKid(file) {
 
 /* ===== Доска итогов ===== */
 let boardState = null;
+$("#boardRevealDay").textContent = `${BOARD_RESULTS_DAY} декабря, на большом финале,`;
 let boardEdit = null;   // id стикера, который правим, или null
 const STICKER_COLORS = [["yellow", "Жёлтый"], ["pink", "Розовый"], ["green", "Зелёный"], ["blue", "Голубой"], ["orange", "Оранжевый"], ["violet", "Сиреневый"]];
 async function loadBoard() {
@@ -1430,7 +1431,7 @@ function renderBoard(msg = "", isErr = false) {
   const r = boardState;
   const editing = boardEdit ? r.stickers.find((s) => s.id === boardEdit && s.mine) : null;
   if (!editing) boardEdit = null;
-  const canAdd = editing || r.mine < r.max;
+  const canAdd = !r.revealed && (editing || r.mine < r.max);
   const color = editing?.color || $("input[name=stColor]:checked")?.value || "yellow";
   const n = r.stickers.length;
   const form = canAdd ? `
@@ -1445,26 +1446,31 @@ function renderBoard(msg = "", isErr = false) {
         </div>
         <span class="muted small" id="stickerCount"></span>
       </div>
-      <label class="check"><input type="checkbox" id="stickerAnon" ${editing && editing.from === null ? "checked" : ""}> 🕶️ Анонимно — без моего имени</label>
+      <p class="muted small">🕶️ Стикер анонимный: автора не увидит никто, даже организатор. Имя откроется, только если стикер соберёт больше всех хлопков.</p>
       <div class="row">
         <button class="btn" id="stickerSave">${editing ? "Сохранить" : "📌 Приклеить стикер"}</button>
         ${editing ? `<button type="button" class="btn secondary" id="stickerCancel">Отмена</button>` : ""}
       </div>
       <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
-    </form>` : `<section class="panel narrow-panel"><p class="center">Вы приклеили ${r.max} стикеров — это максимум. Чтобы добавить новый, измените или снимите один из своих.</p>
+    </form>` : `<section class="panel narrow-panel"><p class="center">${r.revealed
+      ? "🏆 Итоги подведены: доска замерла, автор стикера-победителя открыт."
+      : `Вы приклеили ${r.max} стикеров — это максимум. Чтобы добавить новый, измените или снимите один из своих.`}</p>
       ${msg ? `<p class="${isErr ? "error" : "ok"} center" role="status">${msg}</p>` : ""}</section>`;
   const board = n ? `
-    <p class="muted center board-stat">На доске ${n} ${plural(n, ["стикер", "стикера", "стикеров"])} от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}</p>
+    <p class="muted center board-stat">На доске ${n} ${plural(n, ["стикер", "стикера", "стикеров"])} от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}${r.revealed ? ""
+      : ` · ваши хлопки: ${r.clapsUsed} из ${r.clapMax}`}</p>
     <div class="board" id="board">${r.stickers.map((s) => `
-      <article class="sticker st-${esc(s.color)} ${s.mine ? "mine" : ""}" style="--tilt:${stickerTilt(s.id)}deg">
+      <article class="sticker st-${esc(s.color)} ${s.mine ? "mine" : ""} ${s.winner ? "winner" : ""}" style="--tilt:${stickerTilt(s.id)}deg">
+        ${s.winner ? `<span class="st-cup" title="${r.revealed ? "Победитель доски" : "Больше всех хлопков"}">🏆</span>` : ""}
         <p class="st-text">${esc(s.text)}</p>
         <div class="st-foot">
-          <span class="st-from">— ${s.from ? esc(s.from) : "Аноним 🕶️"}${s.mine ? " · ваш" : ""}</span>
+          <span class="st-from">— ${s.from ? `<b>${esc(s.from)}</b>` : s.winner ? `автор откроется ${BOARD_RESULTS_DAY} декабря` : "Аноним 🕶️"}${s.mine ? " · ваш" : ""}</span>
           <span class="st-acts">
-            ${s.mine ? `<button type="button" data-st-edit="${esc(s.id)}" aria-label="Изменить" title="Изменить">✏️</button>` : ""}
+            ${s.mine && !r.revealed ? `<button type="button" data-st-edit="${esc(s.id)}" aria-label="Изменить" title="Изменить">✏️</button>` : ""}
             ${s.canDelete ? `<button type="button" data-st-del="${esc(s.id)}" aria-label="Снять стикер" title="Снять стикер">✕</button>` : ""}
-            <button type="button" class="clap ${s.clapped ? "on" : ""}" ${s.mine ? "disabled" : `data-st-clap="${esc(s.id)}"`}
-              aria-pressed="${s.clapped}" title="${s.mine ? "Хлопки вашему стикеру" : "Похлопать"}">👏 <b>${s.claps || ""}</b></button>
+            <button type="button" class="clap ${s.clapped ? "on" : ""}" ${s.mine || r.revealed || (!s.clapped && r.clapsUsed >= r.clapMax) ? "disabled" : `data-st-clap="${esc(s.id)}"`}
+              aria-pressed="${s.clapped}" title="${s.mine ? "Своему стикеру хлопать нельзя" : s.clapped ? "Снять хлопок"
+                : r.clapsUsed >= r.clapMax ? `Все ${r.clapMax} хлопка отданы — снимите один, чтобы похлопать здесь` : "Похлопать"}">👏 <b>${s.claps || ""}</b></button>
           </span>
         </div>
       </article>`).join("")}</div>`
@@ -1483,7 +1489,7 @@ function renderBoard(msg = "", isErr = false) {
     $("#stickerForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("#stickerSave").disabled = true;
-      const data = { text: ta.value, color: $("input[name=stColor]:checked")?.value, anon: $("#stickerAnon").checked };
+      const data = { text: ta.value, color: $("input[name=stColor]:checked")?.value };
       const wasEdit = !!boardEdit;
       try {
         boardState = await api(wasEdit ? "board.edit" : "board.add", wasEdit ? { id: boardEdit, ...data } : data);
@@ -1491,7 +1497,7 @@ function renderBoard(msg = "", isErr = false) {
         renderBoard(wasEdit ? "✓ Стикер изменён" : "✓ Стикер на доске");
       } catch (x) {
         renderBoard(x.message, true);
-        if ($("#stickerText")) { $("#stickerText").value = data.text; $("#stickerAnon").checked = data.anon; }
+        if ($("#stickerText")) $("#stickerText").value = data.text;
       }
     });
     $("#stickerCancel")?.addEventListener("click", () => { boardEdit = null; renderBoard(); });

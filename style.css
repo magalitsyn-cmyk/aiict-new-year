@@ -404,6 +404,8 @@ select option { background: var(--bg-2); color: var(--fg); }
 .sticker::before { content: ""; position: absolute; top: -9px; left: 50%; width: 64px; height: 18px; transform: translateX(-50%) rotate(-2deg);
   background: rgba(255, 255, 255, .45); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
 .sticker:hover { transform: rotate(0deg) scale(1.02); }
+.sticker.winner { box-shadow: 0 0 0 3px #f5c542, 0 10px 28px rgba(245, 197, 66, .45); }
+.st-cup { position: absolute; top: -14px; right: -10px; font-size: 2rem; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .4)); transform: rotate(12deg); }
 .sticker.mine { outline: 2px dashed rgba(43, 36, 16, .35); outline-offset: -6px; }
 .st-text { font-size: 1.05rem; line-height: 1.45; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
