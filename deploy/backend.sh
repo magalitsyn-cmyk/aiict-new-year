@@ -62,11 +62,23 @@ deploy_version nodejs22 || { echo "nodejs22 недоступен, пробуем
 echo "Функция: $FID"
 echo "::endgroup::"
 
-echo "::group::Таймер ежедневных уведомлений (09:00 МСК, пн–пт)"
-if ! yc serverless trigger get --name "$TRIGGER" >/dev/null 2>&1; then
-  yc serverless trigger create timer --name "$TRIGGER" --cron-expression '0 6 ? * MON-FRI *' \
+echo "::group::Таймер ежедневных уведомлений (09:30 МСК, каждый день)"
+CRON='30 6 ? * * *'
+CUR=$(yc serverless trigger get --name "$TRIGGER" --format json 2>/dev/null | jq -r '.rule.timer.cron_expression // empty' || true)
+if [ -n "$CUR" ] && [ "$CUR" != "$CRON" ]; then
+  yc serverless trigger delete --name "$TRIGGER" >/dev/null
+  echo "Старый таймер ($CUR) удалён"
+  CUR=""
+fi
+if [ -z "$CUR" ]; then
+  yc serverless trigger create timer --name "$TRIGGER" --cron-expression "$CRON" \
     --invoke-function-id "$FID" --invoke-function-service-account-id "$SA_ID" >/dev/null
-  echo "Таймер создан"
+  echo "Таймер создан: $CRON (UTC)"
+fi
+# Разовое уведомление 2 декабря 2026 в 10:30 МСК (07:30 UTC) — запуск новой рассылки
+if ! yc serverless trigger get --name aiict-once-1202 >/dev/null 2>&1; then
+  yc serverless trigger create timer --name aiict-once-1202 --cron-expression '30 7 2 12 ? 2026' \
+    --invoke-function-id "$FID" --invoke-function-service-account-id "$SA_ID" >/dev/null && echo "Разовый таймер 02.12 10:30 МСК создан" || echo "::warning::Разовый таймер не создан"
 fi
 echo "::endgroup::"
 
