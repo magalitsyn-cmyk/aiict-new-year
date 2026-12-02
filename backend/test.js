@@ -335,14 +335,14 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: oleg }); assert.equal(r.my, ph1, "голос в общем альбоме не сбросился");
   r = await call("photo.delete", { token: maria, id: tr1 }); assert.equal(r.album, "trees"); assert.equal(r.photos.length, 0);
 
-  // «Угадай, кто это»: до 8 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
+  // «Угадай, кто это»: до 9 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
   {
     const devPut = (url) => globalThis.__devPhotos.set(decodeURIComponent(url.slice("/dev-photos/".length)), {});
     const up = async (token, type = "image/jpeg") => {
       const u = await call("kids.upload", { token, type }); assert.equal(u.status, 200);
       devPut(u.url); return call("kids.add", { token, id: u.id });
     };
-    process.env.NOW_OVERRIDE = "2026-12-07T23:59:00+03:00";
+    process.env.NOW_OVERRIDE = "2026-12-08T23:59:00+03:00";
     r = await call("kids.upload", { token: ivan, type: "image/gif" }); assert.equal(r.status, 400, "формат проверяется");
     r = await call("kids.upload", { token: ivan, type: "image/jpeg" });
     r = await call("kids.add", { token: ivan, id: r.id }); assert.equal(r.status, 400, "без файла не засчитывается");
@@ -352,11 +352,11 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     assert.ok(!globalThis.__devPhotos.has(decodeURIComponent(firstUrl.slice(12))), "старый файл удалён");
     await up(maria); await up(oleg);
     r = await call("kids.list", { token: maria });
-    assert.equal(r.count, 3); assert.deepEqual(r.photos, [], "до 8 декабря чужие фото не видны");
+    assert.equal(r.count, 3); assert.deepEqual(r.photos, [], "до 9 декабря чужие фото не видны");
     assert.ok(!r.candidates, "до открытия нет списка участников");
     r = await call("kids.guess", { token: maria, id: "x", who: ivanId }); assert.equal(r.status, 403, "угадывать рано");
 
-    process.env.NOW_OVERRIDE = "2026-12-08T00:00:01+03:00";
+    process.env.NOW_OVERRIDE = "2026-12-09T00:00:01+03:00";
     r = await call("kids.list", { token: maria });
     assert.equal(r.phase, "guess"); assert.equal(r.photos.length, 3);
     assert.ok(!JSON.stringify(r.photos).match(/иван|петрова|сидоров|Иванов|Петрова|Сидоров/), "у фото нет владельцев");
@@ -374,7 +374,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     r = await call("kids.guess", { token: ivan, id: o0 === olegId ? others[0].id : others[1].id, who: mariaId }); assert.equal(r.status, 200);
     r = await call("kids.list", { token: ivan }); assert.equal(r.guessers, 2);
 
-    process.env.NOW_OVERRIDE = "2026-12-08T16:00:00+03:00";
+    process.env.NOW_OVERRIDE = "2026-12-09T16:00:00+03:00";
     r = await call("kids.guess", { token: maria, id: others[1].id, who: o1 }); assert.equal(r.status, 403, "после 16:00 догадки закрыты");
     r = await call("kids.list", { token: oleg });
     assert.equal(r.phase, "reveal"); assert.ok(r.photos.every((p) => p.owner), "владельцы открыты");
@@ -391,20 +391,74 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     const i = D.DAYS.findIndex((d) => d.d === 4);
     const p = dayPushPayload(D.DAYS[i], D.DAYS[i + 1]);
     assert.ok(p.title.includes("4 декабря") && p.body.startsWith("Задание:"), "уведомление о задании дня");
-    assert.ok(p.body.includes("К следующему дню (7 дек.): Бумага и ножницы"), "подготовка к следующему дню");
+    assert.ok(p.body.includes("К следующему дню (7 дек.): Праздничный образ"), "подготовка к следующему дню");
     const last = dayPushPayload(D.DAYS[D.DAYS.length - 1], undefined);
     assert.ok(!last.body.includes("К следующему"), "30 декабря без подготовки");
+  }
+
+  // «Рифмоплёт»: по строке, следующая — после 3 строк коллег; целиком — только 29 декабря
+  {
+    const D = require("./data.js");
+    process.env.NOW_OVERRIDE = "2026-12-03T23:59:00+03:00";
+    r = await call("rhyme.get", { token: ivan }); assert.equal(r.state, "soon"); assert.ok(!r.last && !r.lines);
+    r = await call("rhyme.add", { token: ivan, text: "Снежинки кружатся в окне" }); assert.equal(r.status, 403, "до 4 декабря закрыто");
+    process.env.NOW_OVERRIDE = "2026-12-04T09:00:00+03:00";
+    r = await call("rhyme.get", { token: ivan });
+    assert.equal(r.state, "open"); assert.equal(r.last, D.RHYME_FIRST, "первая строка задана заранее"); assert.equal(r.count, 1);
+    r = await call("rhyme.add", { token: ivan, text: "  И каждый   сделать всё успел  " });
+    assert.equal(r.last, "И каждый сделать всё успел", "пробелы схлопнуты"); assert.equal(r.lastMine, true); assert.equal(r.wait, 3);
+    assert.ok(!r.lines, "весь текст не виден");
+    r = await call("rhyme.add", { token: ivan, text: "Ещё одна моя строка" }); assert.equal(r.status, 400, "подряд нельзя");
+    r = await call("rhyme.edit", { token: ivan, text: "И каждый всё, что мог, успел" }); assert.equal(r.last, "И каждый всё, что мог, успел");
+    r = await call("rhyme.get", { token: maria }); assert.equal(r.last, "И каждый всё, что мог, успел", "видна только предыдущая строка");
+    r = await call("rhyme.add", { token: maria, text: "x" }); assert.equal(r.status, 400, "слишком коротко");
+    r = await call("rhyme.add", { token: maria, text: "Я".repeat(101) }); assert.equal(r.status, 400, "слишком длинно");
+    r = await call("rhyme.add", { token: maria, text: "Нейросети пишут код," });
+    r = await call("rhyme.edit", { token: ivan, text: "Поздно" }); assert.equal(r.status, 400, "продолженную строку не изменить");
+    r = await call("rhyme.delete", { token: ivan }); assert.equal(r.status, 400, "и не удалить");
+    r = await call("rhyme.get", { token: ivan }); assert.equal(r.wait, 2); assert.ok(!r.last, "ждущий не видит строк");
+    r = await call("rhyme.add", { token: oleg, text: "А мы встречаем Новый год!" });
+    r = await call("rhyme.add", { token: maria, text: "Ещё раз я" }); assert.equal(r.status, 400, "Марии ждать ещё 3 строки");
+    r = await call("rhyme.add", { token: admin, text: "Удалю потом" }, "2.2.2.2");
+    r = await call("rhyme.delete", { token: admin }, "2.2.2.2"); assert.equal(r.lines.length, 4, "автор убирает свою последнюю строку");
+    r = await call("rhyme.add", { token: admin, text: "Пусть сбудется всё, что хотел," }, "2.2.2.2");
+    r = await call("rhyme.get", { token: ivan }); assert.equal(r.wait, 0); assert.equal(r.last, "Пусть сбудется всё, что хотел,");
+    r = await call("rhyme.add", { token: ivan, text: "И праздник будет без забот!" }); assert.equal(r.my, 2); assert.equal(r.count, 6);
+    r = await call("rhyme.add", { token: oleg, text: "Спам" }); assert.equal(r.status, 400, "Олегу ждать ещё");
+    r = await call("rhyme.get", { token: maria }); assert.equal(r.authors, 4); assert.ok(!JSON.stringify(r).includes("Нейросети"), "своя старая строка тоже скрыта");
+    r = await ac("rhyme.get", { token: admin }); assert.equal(r.lines.length, 6, "администратор видит текст заранее");
+    const bad = r.lines.find((l) => l.text.includes("Новый год")).id;
+    r = await ac("rhyme.delete", { token: admin, id: bad }); assert.equal(r.lines.length, 5, "администратор убирает строку");
+    r = await ac("rhyme.add", { token: admin, text: "Ещё строка" }); assert.equal(r.status, 400, "правило трёх строк и для администратора");
+    process.env.NOW_OVERRIDE = "2026-12-29T00:00:01+03:00";
+    r = await call("rhyme.add", { token: maria, text: "Поздно" }); assert.equal(r.status, 403, "после 28 декабря не дописать");
+    r = await call("rhyme.get", { token: oleg });
+    assert.equal(r.state, "reveal"); assert.equal(r.lines.length, 5); assert.equal(r.lines[0].text, D.RHYME_FIRST);
+    assert.deepEqual(r.lines.map((l) => l.n), [1, 2, 3, 4, 5]);
+    assert.ok(!JSON.stringify(r.lines).match(/uid|иванов|петрова|"id"/), "авторы не раскрываются");
+    assert.equal((await call("rhyme.get", { token: ivan })).lines.filter((l) => l.mine).length, 2, "свои строки отмечены");
+    process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
+  }
+
+  // Перенос отметок «Буду участвовать» после сдвига дней
+  {
+    const u = await store.get("user", "старов|сергей");
+    await store.put({ ...u, joined: [3, 4, 18, 25, 28], jv: undefined });
+    const tok = (await call("login", { pin: "4321" })).token;
+    r = await call("me", { token: tok }); assert.deepEqual(r.user.joined, [3, 7, 21, 28], "отметки переехали на новые дни");
+    assert.equal((await store.get("user", "старов|сергей")).jv, 2);
+    r = await call("me", { token: tok }); assert.deepEqual(r.user.joined, [3, 7, 21, 28], "перенос только один раз");
   }
 
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
 
-  // Викторина: до 9 декабря закрыта
+  // Викторина: до 10 декабря закрыта
   const Quiz = require("./quiz.js");
-  process.env.NOW_OVERRIDE = "2026-12-08T23:59:00+03:00";
+  process.env.NOW_OVERRIDE = "2026-12-09T23:59:00+03:00";
   r = await call("quiz.get", { token: maria }); assert.equal(r.state, "soon"); assert.equal(r.status, "new");
   r = await call("quiz.start", { token: maria, promise: true }); assert.equal(r.status, 403);
-  process.env.NOW_OVERRIDE = "2026-12-09T12:00:00+03:00";
+  process.env.NOW_OVERRIDE = "2026-12-10T12:00:00+03:00";
   r = await call("quiz.start", { token: maria }); assert.equal(r.status, 400, "без обещания не начать");
   r = await call("quiz.start", { token: maria, promise: true });
   assert.equal(r.status, "running"); assert.equal(r.i, 0); assert.equal(r.q.opts.length, 4);
@@ -419,7 +473,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     // Ответы: 7 верных, 1 неверный, 1 опоздание, 1 верный
     for (let i = 0; i < 10; i++) {
       const item = rec.qs[i], right = Quiz.correctIndex(item);
-      if (i === 8) process.env.NOW_OVERRIDE = "2026-12-09T12:05:00+03:00"; // прошло 5 минут
+      if (i === 8) process.env.NOW_OVERRIDE = "2026-12-10T12:05:00+03:00"; // прошло 5 минут
       r = await call("quiz.answer", { token: maria, i, choice: i === 7 ? (right + 1) % 4 : right });
       assert.equal(r.last.correct, right);
       if (i === 8) { assert.equal(r.last.late, true); assert.equal(r.last.ok, false); } else assert.equal(r.last.ok, i !== 7);
@@ -434,13 +488,13 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("quiz.answer", { token: maria, i: 10, choice: 0 }); assert.equal(r.status, 400);
   r = await call("quiz.get", { token: oleg }); assert.equal(r.status, "new"); assert.equal(r.board.length, 1);
   assert.ok(!r.board[0].me && !r.review, "чужой разбор не виден");
-  process.env.NOW_OVERRIDE = "2026-12-09T16:00:01+03:00";
+  process.env.NOW_OVERRIDE = "2026-12-10T16:00:01+03:00";
   r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:00 не начать");
   r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
 
   // Комплимент по жребию
-  r = await call("kompl.draw", { token: ivan }); assert.equal(r.status, 403, "до 16 декабря жребий закрыт");
-  process.env.NOW_OVERRIDE = "2026-12-16T09:00:00+03:00";
+  r = await call("kompl.draw", { token: ivan }); assert.equal(r.status, 403, "до 17 декабря жребий закрыт");
+  process.env.NOW_OVERRIDE = "2026-12-17T09:00:00+03:00";
   r = await call("kompl.get", { token: ivan }); assert.equal(r.open, true); assert.equal(r.draw, null); assert.deepEqual(r.people, []);
   r = await call("kompl.send", { token: ivan, to: mariaId, text: "Ты молодец" }); assert.equal(r.status, 400, "без жребия нельзя");
   r = await call("kompl.draw", { token: ivan }); assert.ok(r.draw && r.draw.id !== ivanId); assert.equal(r.mustDone, false);
@@ -471,8 +525,8 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
 
   // «Оскар отдела»
   r = await call("oscar.get", { token: ivan }); assert.equal(r.state, "soon"); assert.ok(!r.results);
-  r = await call("oscar.set", { token: ivan, picks: { deadline: mariaId } }); assert.equal(r.status, 403, "до 21 декабря закрыто");
-  process.env.NOW_OVERRIDE = "2026-12-21T00:00:01+03:00";
+  r = await call("oscar.set", { token: ivan, picks: { deadline: mariaId } }); assert.equal(r.status, 403, "до 22 декабря закрыто");
+  process.env.NOW_OVERRIDE = "2026-12-22T00:00:01+03:00";
   r = await call("oscar.get", { token: ivan }); assert.equal(r.state, "open"); assert.ok(!r.results, "итоги до закрытия не видны");
   assert.ok(!r.candidates.some((c) => c.id === ivanId), "себя в списке нет");
   r = await call("oscar.set", { token: ivan, picks: { deadline: ivanId } }); assert.equal(r.status, 400, "не за себя");
@@ -516,7 +570,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("darts.get", { token: dartsNew }); assert.ok(r.rows.find((x) => x.me && x.score === null), "новый участник сразу в таблице");
 
   // День оглашения
-  process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
+  process.env.NOW_OVERRIDE = "2026-12-24T00:00:01+03:00";
   r = await call("vote.get", { token: maria });
   assert.equal(r.open, false); assert.equal(r.results.dm[0].name, "Иванов Иван"); assert.equal(r.results.dm[0].votes, 2);
   assert.ok(!JSON.stringify(r.results).match(/voter|uid/), "в итогах нет информации о голосовавших");
