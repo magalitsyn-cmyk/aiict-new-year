@@ -2382,6 +2382,72 @@ function startSnow() {
   draw();
 }
 
+/* ===== Дед Мороз проходит по экрану и машет рукой =====
+   Раз в 3 минуты. Слой не перехватывает клики и фокус (pointer-events: none),
+   поэтому пользователь продолжает работать, а поле ввода не теряет фокус. */
+function startSantaWalk() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const PERIOD = 3 * 60 * 1000;
+  const svg = `<svg class="dm-svg" viewBox="0 0 200 300" aria-hidden="true">
+    <path d="M62 122 Q100 104 138 122 L170 286 Q100 298 30 286 Z" fill="#c62828"/>
+    <path d="M62 122 Q100 104 138 122 L146 160 Q100 150 54 160 Z" fill="#b71c1c"/>
+    <g fill="none" stroke="#e3ecf7" stroke-width="2.2" stroke-linecap="round" opacity=".85">
+      <path d="M52 238v22M41 249h22M44 241l16 16M60 241l-16 16"/><path d="M148 238v22M137 249h22M140 241l16 16M156 241l-16 16"/>
+    </g>
+    <path d="M28 280 Q100 293 172 280 L174 297 Q100 309 26 297 Z" fill="#fff"/>
+    <rect x="92" y="196" width="16" height="92" fill="#fff"/>
+    <g class="dm-arm-down">
+      <path d="M136 126 Q156 150 162 205 L140 210 Q136 170 122 148 Z" fill="#c62828"/>
+      <rect x="140" y="200" width="30" height="13" rx="6.5" fill="#fff" transform="rotate(-6 155 206)"/>
+      <ellipse cx="154" cy="222" rx="11" ry="12" fill="#b71c1c"/>
+    </g>
+    <g class="dm-arm-wave">
+      <path d="M70 128 Q44 112 34 66 L56 60 Q62 96 84 112 Z" fill="#c62828"/>
+      <rect x="28" y="56" width="32" height="13" rx="6.5" fill="#fff" transform="rotate(-14 44 62)"/>
+      <ellipse cx="40" cy="44" rx="12" ry="14" fill="#b71c1c"/>
+      <ellipse cx="51" cy="44" rx="4" ry="7" fill="#b71c1c" transform="rotate(30 51 44)"/>
+    </g>
+    <circle cx="100" cy="88" r="25" fill="#f6c9a8"/>
+    <circle cx="86" cy="96" r="6" fill="#f19a9a" opacity=".7"/><circle cx="114" cy="96" r="6" fill="#f19a9a" opacity=".7"/>
+    <path d="M70 72 Q72 30 100 28 Q128 30 130 72 Z" fill="#c62828"/>
+    <rect x="66" y="60" width="68" height="18" rx="9" fill="#fff"/>
+    <g fill="#e3ecf7"><circle cx="100" cy="44" r="4"/><circle cx="88" cy="50" r="2.5"/><circle cx="112" cy="50" r="2.5"/></g>
+    <path d="M84 82q6-5 12 0M104 82q6-5 12 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <circle cx="90" cy="89" r="2.4" fill="#2b2b3a"/><circle cx="110" cy="89" r="2.4" fill="#2b2b3a"/>
+    <path d="M74 92 Q66 140 82 188 Q92 214 100 216 Q108 214 118 188 Q134 140 126 92 Q114 112 100 110 Q86 112 74 92Z" fill="#fff"/>
+    <path d="M86 130q6 20 2 44M100 128v60M114 130q-6 20-2 44" stroke="#dfe7f1" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M100 103 Q86 96 78 108 Q90 110 100 106 Q110 110 122 108 Q114 96 100 103Z" fill="#fff"/>
+    <circle cx="100" cy="97" r="5" fill="#e89a82"/>
+  </svg>`;
+  const greetings = ["С наступающим!", "Хорошего дня!", "Привет! 👋", "Скоро Новый год!", "Не скучайте!"];
+  let busy = false;
+
+  function walk() {
+    if (busy || document.hidden) return;
+    busy = true;
+    const el = document.createElement("div");
+    el.className = "dm-walk";
+    el.setAttribute("aria-hidden", "true");
+    const ltr = Math.random() < 0.5;
+    if (!ltr) el.classList.add("rtl");
+    el.innerHTML = `<div class="dm-bubble">${greetings[Math.floor(Math.random() * greetings.length)]}</div><div class="dm-body">${svg}</div>`;
+    document.body.appendChild(el);
+    const w = el.offsetWidth || 110;
+    const from = ltr ? -w - 20 : innerWidth + 20;
+    const to = ltr ? innerWidth + 20 : -w - 20;
+    const duration = Math.max(9000, Math.min(18000, (innerWidth + w) * 11));
+    const anim = el.animate(
+      [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
+      { duration, easing: "linear" });
+    const done = () => { el.remove(); busy = false; };
+    anim.onfinish = done;
+    anim.oncancel = done;
+  }
+
+  setTimeout(walk, 15000);       // первый выход вскоре после открытия
+  setInterval(walk, PERIOD);     // затем раз в 3 минуты
+}
+
 /* ===== Запуск ===== */
 if (!API) $$("[data-api]").forEach((el) => { el.hidden = true; });
 document.body.classList.toggle("no-api", !API);
@@ -2390,6 +2456,7 @@ renderProgress();
 tick();
 setInterval(tick, 1000);
 startSnow();
+startSantaWalk();
 
 if (API) {
   if (session) {
