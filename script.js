@@ -2,7 +2,7 @@
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
-  RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
+  RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
   ALBUM_RESULTS } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
@@ -466,7 +466,8 @@ function renderTiles() {
   }
   if (boardState) {
     const b = boardState, n = b.stickers.length;
-    set("#tBoard", n ? `${n} ${plural(n, ["стикер", "стикера", "стикеров"])}${b.mine ? " · ваш ✓" : " · приклейте свой"}` : "Приклейте первый стикер", !b.mine);
+    if (b.open === false) set("#tBoard", `Откроется ${BOARD_DAY} декабря`, false);
+    else set("#tBoard", n ? `${n} ${plural(n, ["стикер", "стикера", "стикеров"])}${b.mine ? " · ваш ✓" : " · приклейте свой"}` : "Приклейте первый стикер", !b.mine);
   }
   if (oscarState) {
     const o = oscarState, n = Object.keys(o.my).length, all = OSCAR_NOMS.length;
@@ -1420,6 +1421,7 @@ async function uploadKid(file) {
 
 /* ===== Доска итогов ===== */
 let boardState = null;
+$("#boardOpenDay").textContent = `${BOARD_DAY} декабря`;
 $("#boardRevealDay").textContent = `${BOARD_RESULTS_DAY} декабря, на большом финале,`;
 let boardEdit = null;   // id стикера, который правим, или null
 const STICKER_COLORS = [["yellow", "Жёлтый"], ["pink", "Розовый"], ["green", "Зелёный"], ["blue", "Голубой"], ["orange", "Оранжевый"], ["violet", "Сиреневый"]];
@@ -1435,7 +1437,8 @@ function renderBoard(msg = "", isErr = false) {
   const r = boardState;
   const editing = boardEdit ? r.stickers.find((s) => s.id === boardEdit && s.mine) : null;
   if (!editing) boardEdit = null;
-  const canAdd = !r.revealed && (editing || r.mine < r.max);
+  const notYet = r.open === false;
+  const canAdd = !notYet && !r.revealed && (editing || r.mine < r.max);
   const color = editing?.color || $("input[name=stColor]:checked")?.value || "yellow";
   const n = r.stickers.length;
   const clapsOut = Number.isFinite(r.clapMax) && (r.clapsUsed || 0) >= r.clapMax;
@@ -1457,7 +1460,9 @@ function renderBoard(msg = "", isErr = false) {
         ${editing ? `<button type="button" class="btn secondary" id="stickerCancel">Отмена</button>` : ""}
       </div>
       <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
-    </form>` : `<section class="panel narrow-panel"><p class="center">${r.revealed
+    </form>` : `<section class="panel narrow-panel"><p class="center">${notYet
+      ? `📅 Доска откроется <b>${BOARD_DAY} декабря</b> в 00:00 — тогда можно будет клеить стикеры и хлопать.`
+      : r.revealed
       ? "🏆 Итоги подведены: доска замерла, автор стикера-победителя открыт."
       : `Вы приклеили ${r.max} стикеров — это максимум. Чтобы добавить новый, измените или снимите один из своих.`}</p>
       ${msg ? `<p class="${isErr ? "error" : "ok"} center" role="status">${msg}</p>` : ""}</section>`;
@@ -1479,7 +1484,7 @@ function renderBoard(msg = "", isErr = false) {
           </span>
         </div>
       </article>`).join("")}</div>`
-    : `<p class="muted center">Доска пока пустая. Приклейте первый стикер!</p>`;
+    : notYet ? "" : `<p class="muted center">Доска пока пустая. Приклейте первый стикер!</p>`;
   $("#boardBody").innerHTML = form + board;
 
   const ta = $("#stickerText");
