@@ -110,14 +110,24 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   // Ящик Деда Мороза
   r = await call("letter.set", { token: ivan, text: "Хочу больше снега", signed: false });
   assert.equal(r.count, 1); assert.equal(r.letters, undefined, "письма скрыты до финала");
-  r = await call("letter.set", { token: ivan, text: "Хочу больше снега и GPU", signed: true }); assert.equal(r.count, 1);
+  r = await call("letter.set", { token: ivan, id: r.my.id, text: "Хочу больше снега и GPU", signed: true }); assert.equal(r.count, 1, "правка по id не создаёт второе письмо");
   assert.ok(r.my.reply.includes("Иван") && r.my.reply.includes("Дед Мороз"), "Дед Мороз сразу отвечает по имени");
   assert.equal((await call("letter.get", { token: ivan })).my.reply, r.my.reply, "ответ стабильный");
   r = await call("letter.set", { token: oleg, text: "Хочу отпуск", signed: false });
   assert.ok(!r.my.reply.includes("Олег"), "анонимному письму — без имени"); assert.ok(/отпуск|отдых/i.test(r.my.reply), "ответ по теме");
   await call("letter.delete", { token: oleg });
   await call("letter.set", { token: maria, text: "Мира и добра всем" });
-  r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.equal(r.count, 2);
+  r = await call("letter.get", { token: oleg }); assert.equal(r.my, null); assert.deepEqual(r.mine, []); assert.equal(r.count, 2);
+  // Несколько писем: второе письмо — отдельное, со своим ответом; удаляется по id; чужое не трогается
+  r = await call("letter.set", { token: oleg, text: "Хочу на море" });
+  r = await call("letter.set", { token: oleg, text: "А ещё хочу снеговика" });
+  assert.equal(r.mine.length, 2); assert.equal(r.count, 4); assert.ok(r.mine.every((l) => l.reply), "у каждого письма свой ответ");
+  assert.equal(r.my.text, "А ещё хочу снеговика", "my — последнее письмо");
+  const mariaId0 = (await call("letter.get", { token: maria })).my.id;
+  r = await call("letter.set", { token: oleg, id: mariaId0, text: "чужое" }); assert.equal(r.status, 404, "чужое письмо не правится");
+  r = await call("letter.delete", { token: oleg, id: mariaId0 }); assert.equal(r.status, 404, "чужое письмо не удаляется");
+  for (const l of (await call("letter.get", { token: oleg })).mine) await call("letter.delete", { token: oleg, id: l.id });
+  r = await call("letter.get", { token: oleg }); assert.equal(r.mine.length, 0); assert.equal(r.count, 2);
 
   // Ответы нейросети: GitHub Actions забирает письма и возвращает ответы по секрету
   r = await call("santa.pending", { secret: "wrong" }); assert.equal(r.status, 403, "без секрета нельзя");
@@ -134,10 +144,11 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("santa.save", { secret: "test-santa-secret", replies: [{ id: mariaL.id, hash: mariaL.hash, reply: aiText }] });
   assert.equal(r.saved, 1);
   r = await call("letter.get", { token: maria }); assert.equal(r.my.reply, aiText); assert.equal(r.my.by, "ai");
-  r = await call("letter.set", { token: maria, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "пересохранение без правок не теряет ответ");
-  r = await call("letter.set", { token: maria, text: "Мира, добра и снега всем" }); assert.equal(r.my.pending, true, "письмо изменилось — новый ответ");
+  const mId = r.my.id;
+  r = await call("letter.set", { token: maria, id: mId, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "пересохранение без правок не теряет ответ");
+  r = await call("letter.set", { token: maria, id: mId, text: "Мира, добра и снега всем" }); assert.equal(r.my.pending, true, "письмо изменилось — новый ответ");
   r = await call("santa.pending", { secret: "test-santa-secret" }); assert.equal(r.letters.length, 2);
-  r = await call("letter.set", { token: maria, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "вернули текст — вернулся ответ");
+  r = await call("letter.set", { token: maria, id: mId, text: "Мира и добра всем" }); assert.equal(r.my.reply, aiText, "вернули текст — вернулся ответ");
   r = await call("santa.pending", { secret: "test-santa-secret" }); assert.equal(r.letters.length, 1, "ждёт ответа только письмо Ивана");
 
   // Конверты: через публичный GitHub письма и ответы ходят только шифротекстом
@@ -268,6 +279,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("admin.delete", { token: admin, id: "галицын|максим" }); assert.equal(r.status, 400, "себя нельзя");
   const tmpUser = (await ac("register", { last: "Временный", first: "Тест", pin: "909090" })).token;
   await ac("letter.set", { token: tmpUser, text: "удалить меня" });
+  await ac("letter.set", { token: tmpUser, text: "и это письмо тоже" });
   const songs0 = (await call("song.list", { token: ivan })).songs.length;
   r = await ac("song.add", { token: tmpUser, title: "Тест — Песня", url: "https://music.yandex.ru/album/1/track/3" }); assert.equal(r.songs.length, songs0 + 1);
   r = await ac("song.add", { token: tmpUser, title: "Тест — Песня 2", url: "https://music.yandex.ru/album/1/track/4" }); assert.equal(r.songs.length, songs0 + 2);

@@ -445,18 +445,24 @@ async function quizAnswer(u, { i, choice }) {
 }
 
 /* ===== Ящик Деда Мороза ===== */
-// Одно письмо на человека. До дня финала письма видит только автор, потом — все (подпись только по желанию автора).
+// Писем у человека может быть несколько (до LETTERS_MAX). До дня финала письма видит только автор,
+// потом — все (подпись только по желанию автора). Первое письмо человека исторически лежит под sk = u.sk,
+// новые — под sk = "<u.sk>~<случайное>" с полем uid; владельца находит letterOwner.
+const LETTERS_MAX = 10;
+const letterOwner = (l) => l.uid || l.sk;
+const myLetters = (all, u) => all.filter((l) => letterOwner(l) === u.sk).sort((a, b) => (a.first0 || a.at || 0) - (b.first0 || b.at || 0));
 async function letterGet(u) {
-  const [mine, all, alive] = await Promise.all([store.get("letter", u.sk), store.query("letter"), aiAlive()]);
+  const [all, alive] = await Promise.all([store.query("letter"), aiAlive()]);
+  const mine = myLetters(all, u).map((l) => ({ id: l.sk, text: l.text, signed: !!l.signed, at: l.at, ...replyTo(l, alive) }));
   const res = {
-    open: lettersOpen(), opensAt: LETTERS_AT, count: all.length,
-    my: mine ? { text: mine.text, signed: !!mine.signed, at: mine.at, ...replyTo(mine, alive) } : null,
+    open: lettersOpen(), opensAt: LETTERS_AT, count: all.length, max: LETTERS_MAX,
+    mine, my: mine[mine.length - 1] || null, // my — последнее письмо, для старых версий приложения
   };
   if (res.open) {
     // Случайный, но стабильный порядок — авторов нельзя угадать по времени отправки
     const key = (l) => crypto.createHash("sha256").update("order:" + l.sk).digest("hex");
     res.letters = all.sort((a, b) => (key(a) < key(b) ? -1 : 1))
-      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: l.sk === u.sk, reply: replyTo(l).reply }));
+      .map((l, i) => ({ n: i + 1, text: l.text, from: l.signed ? l.name : null, mine: letterOwner(l) === u.sk, reply: replyTo(l).reply }));
   }
   return res;
 }
@@ -477,20 +483,38 @@ function replyTo(l, alive = false) {
   if (alive && !lettersOpen() && Date.now() - (l.at || 0) < AI_WAIT) return { reply: null, pending: true };
   return { reply: santaReply(l.text, { name: letterName(l), year: D.YEAR }), by: "template" };
 }
-async function letterSet(u, { text, signed }) {
+async function ownLetter(u, id) {
+  const l = id ? await store.get("letter", String(id)) : null;
+  if (!l || letterOwner(l) !== u.sk) fail(404, "Письмо не найдено");
+  return l;
+}
+// Без id — новое письмо, с id — правка своего
+async function letterSet(u, { id, text, signed }) {
   if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
   const t = String(text || "").trim();
   if (t.length < 3) fail(400, "Напишите хотя бы пару слов");
   if (t.length > 2000) fail(400, "Письмо длиннее 2000 символов");
-  // Ответ нейросети переносим: если письмо по сути не изменилось, он остаётся в силе (см. letterHash)
-  const prev = await store.get("letter", u.sk);
-  const keep = prev?.ai ? { ai: prev.ai, aiFor: prev.aiFor, aiAt: prev.aiAt } : {};
-  await store.put({ pk: "letter", sk: u.sk, text: t, signed: !!signed, name: displayName(u), first: u.first, at: Date.now(), ...keep });
+  let rec;
+  if (id) {
+    // Ответ нейросети переносим: если письмо по сути не изменилось, он остаётся в силе (см. letterHash)
+    const prev = await ownLetter(u, id);
+    const keep = prev.ai ? { ai: prev.ai, aiFor: prev.aiFor, aiAt: prev.aiAt } : {};
+    rec = { pk: "letter", sk: prev.sk, ...(prev.uid ? { uid: prev.uid } : {}), first0: prev.first0 || prev.at, ...keep };
+  } else {
+    const all = await store.query("letter");
+    if (myLetters(all, u).length >= LETTERS_MAX) fail(400, `Не больше ${LETTERS_MAX} писем от одного человека`);
+    const free = !all.some((l) => l.sk === u.sk);
+    rec = free ? { pk: "letter", sk: u.sk } : { pk: "letter", sk: `${u.sk}~${crypto.randomBytes(6).toString("hex")}`, uid: u.sk };
+    rec.first0 = Date.now();
+  }
+  await store.put({ ...rec, text: t, signed: !!signed, name: displayName(u), first: u.first, at: Date.now() });
   return letterGet(u);
 }
-async function letterDelete(u) {
+// Без id — последнее письмо (старые версии приложения)
+async function letterDelete(u, { id } = {}) {
   if (lettersOpen()) fail(403, "Ящик уже открыт: письма читаем на финале");
-  await store.del("letter", u.sk);
+  if (!id) id = myLetters(await store.query("letter"), u).pop()?.sk;
+  if (id) await store.del("letter", (await ownLetter(u, id)).sk);
   return letterGet(u);
 }
 
@@ -1237,7 +1261,7 @@ async function adminUsers() {
   const oscarDone = new Set(oscars.filter((v) => Object.keys(v.picks || {}).length).map((v) => v.sk));
   // Только факт участия — за кого голосовали и что написали, администратор не видит
   const voted = new Set(votes.filter((v) => v.dm || v.sn).map((v) => v.sk));
-  const wrote = new Set(letters.map((l) => l.sk));
+  const wrote = new Set(letters.map(letterOwner));
   // Комплимент: только «обязательный написан» — кому и что, не видно
   const komplDone = new Set(draws.filter((d) => kompls.some((c) => c.sk === komplKey(d.sk, d.to))).map((d) => d.sk));
   return {
@@ -1273,11 +1297,11 @@ async function adminResetPin(admin, { id }) {
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs, kid, kompls, stickers] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
-    store.query("kompl"), store.query("sticker")]);
+  const [subs, creds, songs, kid, kompls, stickers, letters] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
+    store.query("kompl"), store.query("sticker"), store.query("letter")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
+  await Promise.all([store.del("vote", u.sk), ...letters.filter((l) => letterOwner(l) === u.sk).map((l) => store.del("letter", l.sk)), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
     store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
@@ -1377,7 +1401,7 @@ async function route(req, ip) {
     case "quiz.answer": return quizAnswer(u, req);
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
-    case "letter.delete": return letterDelete(u);
+    case "letter.delete": return letterDelete(u, req);
     case "board.list": return boardList(u);
     case "board.add": return boardAdd(u, req);
     case "board.edit": return boardEdit(u, req);
