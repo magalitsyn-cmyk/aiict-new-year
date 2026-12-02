@@ -2382,13 +2382,13 @@ function startSnow() {
   draw();
 }
 
-/* ===== Дед Мороз проходит по экрану и машет рукой =====
-   Раз в 3 минуты. Слой не перехватывает клики и фокус (pointer-events: none),
+/* ===== Дед Мороз и Снегурочка по очереди проходят по экрану и машут рукой =====
+   Раз в 1,5 минуты. Слой не перехватывает клики и фокус (pointer-events: none),
    поэтому пользователь продолжает работать, а поле ввода не теряет фокус. */
 function startSantaWalk() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const PERIOD = 3 * 60 * 1000;
-  const svg = `<svg class="dm-svg" viewBox="0 0 200 300" aria-hidden="true">
+  const PERIOD = 90 * 1000;
+  const svgDM = `<svg class="dm-svg" viewBox="0 0 200 300" aria-hidden="true">
     <path d="M62 122 Q100 104 138 122 L170 286 Q100 298 30 286 Z" fill="#c62828"/>
     <path d="M62 122 Q100 104 138 122 L146 160 Q100 150 54 160 Z" fill="#b71c1c"/>
     <g fill="none" stroke="#e3ecf7" stroke-width="2.2" stroke-linecap="round" opacity=".85">
@@ -2451,21 +2451,77 @@ function startSantaWalk() {
     "Я не шатаюсь, это походка такая праздничная",
     "Лучшее новогоднее пиво — это водка!",
   ];
+  const svgSng = `<svg class="dm-svg" viewBox="0 0 160 300" aria-hidden="true">
+    <path d="M56 124 Q80 110 104 124 L130 288 Q80 298 30 288 Z" fill="#4a90d9"/>
+    <path d="M56 124 Q80 110 104 124 L109 152 Q80 144 51 152 Z" fill="#3d7fc6"/>
+    <g fill="none" stroke="#e8f2ff" stroke-width="2" stroke-linecap="round" opacity=".9">
+      <path d="M48 240v18M39 249h18M42 243l12 12M54 243l-12 12"/><path d="M112 240v18M103 249h18M106 243l12 12M118 243l-12 12"/>
+    </g>
+    <path d="M28 282 Q80 293 132 282 L134 297 Q80 308 26 297 Z" fill="#fff"/>
+    <rect x="73" y="132" width="14" height="156" fill="#fff"/>
+    <g fill="#9cc6f2"><circle cx="80" cy="150" r="2.5"/><circle cx="80" cy="175" r="2.5"/><circle cx="80" cy="200" r="2.5"/><circle cx="80" cy="225" r="2.5"/><circle cx="80" cy="250" r="2.5"/></g>
+    <path d="M102 128 Q118 150 120 196 L102 198 Q100 166 90 146 Z" fill="#4a90d9"/>
+    <rect x="99" y="190" width="24" height="11" rx="5.5" fill="#fff"/>
+    <circle cx="111" cy="208" r="7" fill="#f8d5bd"/>
+    <g class="sng-arm-wave">
+      <path d="M62 130 Q42 114 34 76 L52 72 Q56 102 72 118 Z" fill="#4a90d9"/>
+      <rect x="30" y="66" width="26" height="11" rx="5.5" fill="#fff" transform="rotate(-12 43 71)"/>
+      <circle cx="40" cy="58" r="8" fill="#f8d5bd"/>
+    </g>
+    <g fill="#e6b865">
+      <ellipse cx="99" cy="112" rx="8" ry="10"/><ellipse cx="102" cy="128" rx="8" ry="10"/>
+      <ellipse cx="104" cy="144" rx="7.5" ry="10"/><ellipse cx="105" cy="160" rx="7" ry="10"/><ellipse cx="105" cy="175" rx="6" ry="9"/>
+    </g>
+    <path d="M98 186l7-5 7 5-7 5z" fill="#2f6fb8"/>
+    <path d="M105 190l-5 14M105 190l5 14" stroke="#2f6fb8" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="80" cy="92" r="21" fill="#f8d5bd"/>
+    <path d="M59 92 Q60 70 80 68 Q100 70 101 92 Q96 80 80 78 Q64 80 59 92Z" fill="#e6b865"/>
+    <circle cx="69" cy="99" r="4.5" fill="#f4a3a8" opacity=".7"/><circle cx="91" cy="99" r="4.5" fill="#f4a3a8" opacity=".7"/>
+    <circle cx="72" cy="92" r="2.2" fill="#2b2b3a"/><circle cx="88" cy="92" r="2.2" fill="#2b2b3a"/>
+    <path d="M74 103 q6 5 12 0" stroke="#c9566a" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    <path d="M58 80 Q58 36 80 30 Q102 36 102 80 Q92 70 80 70 Q68 70 58 80Z" fill="#2f6fb8"/>
+    <path d="M58 80 Q58 36 80 30 Q102 36 102 80" fill="none" stroke="#e8f2ff" stroke-width="3"/>
+    <g fill="#fff"><circle cx="66" cy="62" r="2.2"/><circle cx="70" cy="50" r="2.2"/><circle cx="90" cy="50" r="2.2"/><circle cx="94" cy="62" r="2.2"/></g>
+    <path d="M80 40l3.5 7.5 8 1-6 5.5 1.5 8-7-4-7 4 1.5-8-6-5.5 8-1z" fill="#e8f2ff"/>
+  </svg>`;
+  const phrasesSng = [
+    "Привет! 👋 Дедушку не видели?", "Дедушка опять потерял посох…", "Я за Дедом Морозом присматриваю 👀",
+    "Кто тут самый трудолюбивый? Записываю ✍️", "Не тают? Ой, это я про себя ❄️",
+    "Коса настоящая, своя, натуральная!", "Иду проверять, кто написал письмо 💌",
+    "Дедушка сказал, что тут угощают мандаринами 🍊", "Улыбнитесь, у вас отлично получается!",
+    "Обогреватель не включайте, пожалуйста 🥶", "Я быстренько, только помахать!",
+    "Красный нос у Дедушки — от мороза. Ну, почти 🍷", "Спрятала шампанское от Дедушки 🍾",
+    "Дедушка просил передать: «Хо-хо-хо!»", "Хороший код — лучший подарок 💻",
+    "Не засиживайтесь допоздна! Праздник ждёт", "Снег идёт — настроение растёт ❄️",
+    "Эльфы опять всё перепутали в списках 📋", "Ёлку уже нарядили? Проверю 🎄",
+    "Мне бы ваш Wi-Fi — Дедушке позвонить 📱", "Дедушка ушёл на планёрку, а я на прогулку",
+    "Глинтвейн? Мне безалкогольный, я же растаю!", "Корпоратив скоро — шубку уже погладила ✨",
+    "Пишите Дедушке письма, он их правда читает!", "Тсс… это я проверяю, кто хорошо себя вёл",
+  ];
   // Колода фраз: перемешана, идём по ней подряд, чтобы не повторяться (и между заходами на сайт)
-  let deck = [], pos = 0;
-  try { const st = JSON.parse(localStorage.getItem("dmPhrases") || "null"); if (st && st.d.length === phrases.length) ({ d: deck, p: pos } = st); } catch {}
-  function nextPhrase() {
-    if (!deck.length || pos >= deck.length) {
-      const last = deck[deck.length - 1];
-      deck = phrases.map((_, i) => i);
-      for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-      if (deck[0] === last) deck.push(deck.shift());
-      pos = 0;
-    }
-    const t = phrases[deck[pos++]];
-    try { localStorage.setItem("dmPhrases", JSON.stringify({ d: deck, p: pos })); } catch {}
-    return t;
+  function makeDeck(key, list) {
+    let deck = [], pos = 0;
+    try { const st = JSON.parse(localStorage.getItem(key) || "null"); if (st && st.d.length === list.length) ({ d: deck, p: pos } = st); } catch {}
+    return () => {
+      if (!deck.length || pos >= deck.length) {
+        const last = deck[deck.length - 1];
+        deck = list.map((_, i) => i);
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+        if (deck[0] === last) deck.push(deck.shift());
+        pos = 0;
+      }
+      const t = list[deck[pos++]];
+      try { localStorage.setItem(key, JSON.stringify({ d: deck, p: pos })); } catch {}
+      return t;
+    };
   }
+  const chars = [
+    { cls: "", svg: svgDM, next: makeDeck("dmPhrases", phrases) },
+    { cls: "sng", svg: svgSng, next: makeDeck("sngPhrases", phrasesSng) },
+  ];
+  // Чередуем персонажей; очередь помним между заходами на сайт
+  let turn = 0;
+  try { turn = +localStorage.getItem("walkTurn") || 0; } catch {}
   let busy = false;
 
   function walk() {
@@ -2474,13 +2530,17 @@ function startSantaWalk() {
     const el = document.createElement("div");
     el.className = "dm-walk";
     el.setAttribute("aria-hidden", "true");
+    const ch = chars[turn % chars.length];
+    turn = (turn + 1) % chars.length;
+    try { localStorage.setItem("walkTurn", turn); } catch {}
+    if (ch.cls) el.classList.add(ch.cls);
     const ltr = Math.random() < 0.5;
     if (!ltr) el.classList.add("rtl");
-    el.innerHTML = `<div class="dm-bubble"></div><div class="dm-body">${svg}</div>`;
+    el.innerHTML = `<div class="dm-bubble"></div><div class="dm-body">${ch.svg}</div>`;
     const bubble = el.querySelector(".dm-bubble");
-    bubble.textContent = nextPhrase();
+    bubble.textContent = ch.next();
     // За один проход — несколько фраз: новая после каждого «затухания» облачка
-    bubble.addEventListener("animationiteration", () => { bubble.textContent = nextPhrase(); });
+    bubble.addEventListener("animationiteration", () => { bubble.textContent = ch.next(); });
     document.body.appendChild(el);
     const w = el.offsetWidth || 110;
     const from = ltr ? -w - 20 : innerWidth + 20;
@@ -2495,7 +2555,7 @@ function startSantaWalk() {
   }
 
   setTimeout(walk, 15000);       // первый выход вскоре после открытия
-  setInterval(walk, PERIOD);     // затем раз в 3 минуты
+  setInterval(walk, PERIOD);     // затем раз в 1,5 минуты, по очереди
 }
 
 /* ===== Запуск ===== */

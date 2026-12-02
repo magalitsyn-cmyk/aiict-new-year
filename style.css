@@ -736,4 +736,8 @@ html, body { overscroll-behavior-y: contain; }
 @media (max-width: 899px) {
   .dm-walk { width: 80px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 }
+.dm-walk.sng { width: 88px; }
+.dm-walk.sng .dm-bubble { color: #1f4f8f; }
+.sng-arm-wave { transform-box: view-box; transform-origin: 64px 126px; animation: dm-wave .45s ease-in-out infinite alternate; }
+@media (max-width: 899px) { .dm-walk.sng { width: 64px; } }
 @media (prefers-reduced-motion: reduce) { .dm-walk { display: none; } }
