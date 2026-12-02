@@ -7,6 +7,7 @@ const D = require("./data.js");
 const store = require("./store.js");
 const { santaReply } = require("./santa.js");
 const sealer = require("./seal.js");
+const quiz = require("./quiz.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -16,6 +17,9 @@ const RESULTS_AT = Date.UTC(D.YEAR, 11, D.VOTE_RESULTS_DAY) - MSK;
 const voteOpen = () => now().getTime() < RESULTS_AT;
 const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
 const lettersOpen = () => now().getTime() >= LETTERS_AT;
+// Викторина открыта с 00:00 по Москве в QUIZ_DAY до конца QUIZ_LAST_DAY
+const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
+const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_LAST_DAY + 1) - MSK;
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
@@ -290,6 +294,74 @@ async function voteSet(u, { dm, sn }) {
   if (dm && sn && dm === sn) fail(400, "Один человек не может быть и Дедом Морозом, и Снегурочкой");
   await store.put({ pk: "vote", sk: u.sk, dm: dm || null, sn: sn || null, at: Date.now() });
   return voteGet(u);
+}
+
+/* ===== Викторина «Новый год по всему миру» ===== */
+// Каждому — свои 10 вопросов из банка (backend/quiz.js). Вопросы приходят по одному, правильный ответ
+// клиент узнаёт только после своего ответа. Время на вопрос считает сервер: опоздавший ответ не засчитывается.
+function quizState() {
+  const t = now().getTime();
+  return t < QUIZ_FROM ? "soon" : t >= QUIZ_TO ? "closed" : "open";
+}
+async function quizBoard(u) {
+  const [all, users] = await Promise.all([store.query("quiz"), store.query("user")]);
+  const names = Object.fromEntries(users.map((x) => [x.sk, displayName(x)]));
+  const done = all.filter((r) => r.done && names[r.sk])
+    .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined }))
+    .sort((a, b) => b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
+  let place = 0;
+  done.forEach((r, i) => { if (i === 0 || r.score !== done[i - 1].score || r.ms !== done[i - 1].ms) place = i + 1; r.place = place; });
+  return { board: done, playing: all.filter((r) => !r.done && names[r.sk]).length };
+}
+function quizReview(r) {
+  return r.qs.map((item, i) => {
+    const a = r.answers[i] || {};
+    return { ...quiz.publicQuestion(item), correct: quiz.correctIndex(item), chosen: a.c ?? -1, ok: !!a.ok, fact: quiz.factOf(item) };
+  });
+}
+async function quizGet(u) {
+  const r = await store.get("quiz", u.sk);
+  const res = { state: quizState(), from: QUIZ_FROM, to: QUIZ_TO, total: quiz.PER_USER, limit: quiz.LIMIT_MS,
+    status: !r ? "new" : r.done ? "done" : "running", ...(await quizBoard(u)) };
+  if (r && !r.done) {
+    const i = r.answers.length;
+    res.i = i;
+    res.score = r.answers.filter((a) => a.ok).length;
+    res.q = quiz.publicQuestion(r.qs[i]);
+    res.left = Math.max(0, quiz.LIMIT_MS - (now().getTime() - r.shownAt));
+  }
+  if (r && r.done) { res.score = r.score; res.ms = r.ms; res.review = quizReview(r); }
+  return res;
+}
+async function quizStart(u, { promise }) {
+  if (quizState() !== "open") fail(403, quizState() === "soon" ? "Викторина ещё не началась" : "Викторина завершена");
+  if (!promise) fail(400, "Пообещайте отвечать без интернета и подсказок");
+  const item = { pk: "quiz", sk: u.sk, qs: quiz.pickSet(), answers: [], shownAt: now().getTime(), startedAt: now().getTime(), done: false };
+  try { await store.put(item, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
+  return quizGet(u);
+}
+async function quizAnswer(u, { i, choice }) {
+  const r = await store.get("quiz", u.sk);
+  if (!r) fail(400, "Сначала начните викторину");
+  if (r.done) fail(400, "Вы уже ответили на все вопросы");
+  // Повторная отправка того же ответа (сеть) — просто показываем текущее состояние
+  if (Number(i) !== r.answers.length) return { ...(await quizGet(u)), stale: true };
+  const t = now().getTime();
+  const ms = Math.max(0, t - r.shownAt);
+  const item = r.qs[r.answers.length];
+  const c = Number.isInteger(choice) && choice >= 0 && choice < 4 ? choice : -1;
+  const late = ms > quiz.LIMIT_MS + quiz.GRACE_MS;
+  const ok = !late && c === quiz.correctIndex(item);
+  r.answers.push({ c: late ? -1 : c, ok, ms: Math.min(ms, quiz.LIMIT_MS) });
+  r.shownAt = t;
+  if (r.answers.length >= r.qs.length) {
+    r.done = true;
+    r.score = r.answers.filter((a) => a.ok).length;
+    r.ms = r.answers.reduce((s, a) => s + a.ms, 0);
+    r.at = t;
+  }
+  await store.put(r);
+  return { ...(await quizGet(u)), last: { ok, late, correct: quiz.correctIndex(item), chosen: late ? -1 : c, fact: quiz.factOf(item) } };
 }
 
 /* ===== Ящик Деда Мороза ===== */
@@ -730,7 +802,7 @@ async function adminDelete(admin, { id }) {
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
   const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("quiz", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -817,6 +889,9 @@ async function route(req, ip) {
     case "admin.delete": requireAdmin(u); return adminDelete(u, req);
     case "vote.get": return voteGet(u);
     case "vote.set": return voteSet(u, req);
+    case "quiz.get": return quizGet(u);
+    case "quiz.start": return quizStart(u, req);
+    case "quiz.answer": return quizAnswer(u, req);
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u);
