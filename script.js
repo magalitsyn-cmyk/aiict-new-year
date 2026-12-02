@@ -46,7 +46,31 @@ const stateOf = (day) => {
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
 const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку" };
-const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
+const linkBtn = (day, cls = "btn link-btn") => (!day.link || !API ? ""
+  : day.link === "mail" ? `<span class="mail-btn" data-mail-btn="${cls}">${mailBtnHtml(cls)}</span>` : `<a class="${cls}" href="#${day.link}">${LINKS[day.link]}</a>`);
+// Письма Деду Морозу на карточке дня: пока ответа нет — «Ожидаю ответа», есть ответ — «Прочитать ответ»
+function mailBtnHtml(cls) {
+  const mine = mailState?.mine || [];
+  if (mailState?.open) return `<a class="${cls}" href="#mail">📬 Открыть ящик</a>`;
+  if (mine.some((l) => l.reply)) return `<a class="${cls}" href="#mail" data-mail-go="reply">📖 Прочитать ответ</a>`;
+  if (mine.length) return `<a class="${cls}" href="#mail" data-mail-go="form">✉️ Написать ещё письмо</a>`;
+  return `<a class="${cls}" href="#mail">${LINKS.mail}</a>`;
+}
+function mailStatusText() {
+  const mine = mailState?.mine || [];
+  if (!mine.length || mailState.open) return "";
+  const wait = mine.filter((l) => l.pending).length, got = mine.length - wait;
+  if (wait) return `⏳ Ожидаю ответа от Деда Мороза${mine.length > 1 ? ` · писем ${mine.length}, ответов ${got}` : ""}`;
+  return `🎅 Дед Мороз ответил${mine.length > 1 ? ` на все ${mine.length} ${plural(mine.length, ["письмо", "письма", "писем"])}` : ""}!`;
+}
+const mailStatusHtml = (day) => (day.link === "mail" && API ? `<p class="s-mail" data-mail-status ${mailStatusText() ? "" : "hidden"}>${esc(mailStatusText())}</p>` : "");
+function renderMailLinks() {
+  $$("[data-mail-btn]").forEach((el) => { el.innerHTML = mailBtnHtml(el.dataset.mailBtn); });
+  $$("[data-mail-status]").forEach((el) => { const t = mailStatusText(); el.textContent = t; el.hidden = !t; });
+}
+// Куда прокрутить ящик после перехода с карточки дня: к ответу или к форме нового письма
+let mailFocus = null;
+document.addEventListener("click", (e) => { const a = e.target.closest("[data-mail-go]"); if (a) mailFocus = a.dataset.mailGo; });
 
 /* ===== Сессия и API ===== */
 let session = store.get("aiict-session", null); // { token, user }
@@ -336,9 +360,10 @@ function slideHtml(day) {
     <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
     <p class="s-text${day.full ? " full" : ""}">${esc(day.text)}</p>
     ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
+    ${mailStatusHtml(day)}
     ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
     <div class="s-actions">
-      ${day.link && API ? `<a class="btn" href="#${day.link}">${LINKS[day.link]}</a>` : ""}
+      ${linkBtn(day, "btn")}
       <button class="btn ${isJoined ? "joined" : "secondary"}" data-join="${day.d}">${isJoined ? "✓ Участвую" : "Буду участвовать"}</button>
       <button class="btn secondary more" data-open="${day.d}" aria-label="Подробнее">···</button>
     </div>
@@ -453,9 +478,13 @@ function renderTiles() {
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
   }
   if (mailState) {
-    const mine = !!mailState.my;
+    const mine = mailState.mine || [], got = mine.filter((l) => l.reply).length;
     const cnt = `${mailState.count} ${plural(mailState.count, ["письмо", "письма", "писем"])}`;
-    set("#tMail", mailState.open ? `Ящик открыт · ${cnt}` : mine ? "Ваше письмо в ящике ✓" : `Напишите письмо · в ящике ${cnt}`, !mailState.open && !mine);
+    set("#tMail", mailState.open ? `Ящик открыт · ${cnt}`
+      : !mine.length ? `Напишите письмо · в ящике ${cnt}`
+      : got < mine.length ? "Ожидаю ответа от Деда Мороза ⏳"
+      : `Дед Мороз ответил ✓ · ${mine.length > 1 ? `ваших писем ${mine.length}` : "прочитайте"}`, !mailState.open && !mine.length);
+    renderMailLinks();
   }
   if (komplState) {
     const k = komplState, n = k.received.length, fresh = komplNew().length;
@@ -497,6 +526,7 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
+    ${mailStatusHtml(day)}
     ${linkBtn(day)}
     <div class="actions">
       <button class="btn ${isJoined ? "joined" : ""}" data-join="${day.d}">${isJoined ? "✓ Я участвую" : "Буду участвовать"}</button>
@@ -1549,12 +1579,29 @@ async function loadMail() {
   try { mailState = await api("letter.get"); renderMail(); }
   catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
 }
+let mailEdit = null; // id письма, которое сейчас правим
+const letterDate = (t) => new Date(t).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+function letterFormHtml(l, msg, isErr) {
+  return `<form class="letter-form" id="letterForm" data-id="${l ? esc(l.id) : ""}">
+      <label for="letterText"><b>${l ? "Правка письма" : "Дорогой Дедушка Мороз!"}</b></label>
+      <textarea id="letterText" rows="8" maxlength="2000" placeholder="В 2027 году я хочу…">${esc(l?.text || "")}</textarea>
+      <div class="row between"><label class="check"><input type="checkbox" id="letterSigned" ${l?.signed ? "checked" : ""}> Подписать письмо моим именем</label>
+        <span class="muted small" id="letterCount"></span></div>
+      <p class="muted small">Без подписи письмо зачитают анонимно. До финала его не видит никто, кроме вас.</p>
+      <div class="row">
+        <button class="btn" id="letterSave">${l ? "Сохранить изменения" : "📮 Отправить письмо"}</button>
+        ${l ? `<button type="button" class="btn secondary" id="letterCancel">Отмена</button>` : ""}
+      </div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
+    </form>`;
+}
 function renderMail(msg = "", isErr = false) {
   const r = mailState;
   const body = $("#mailBody");
   $("#mailInfo").textContent = r.open
     ? `Ящик открыт! В нём ${r.count} ${plural(r.count, ["письмо", "письма", "писем"])}.`
-    : `В ящике уже ${r.count} ${plural(r.count, ["письмо", "письма", "писем"])}. Письмо можно изменить или удалить до ${LETTERS_OPEN_DAY - 1} декабря включительно.`;
+    : `В ящике уже ${r.count} ${plural(r.count, ["письмо", "письма", "писем"])}. Письма можно изменить или удалить до ${LETTERS_OPEN_DAY - 1} декабря включительно.`;
+  renderMailLinks();
   if (r.open) {
     body.innerHTML = r.letters.length ? r.letters.map((l) => `
       <article class="panel letter ${l.mine ? "mine" : ""}">
@@ -1565,47 +1612,70 @@ function renderMail(msg = "", isErr = false) {
       </article>`).join("") : `<p class="muted center">В этом году писем не было.</p>`;
     return;
   }
-  const my = r.my;
-  body.innerHTML = `
-    <form class="panel letter-form" id="letterForm">
-      <label for="letterText"><b>${my ? "Ваше письмо в ящике ✓" : "Дорогой Дедушка Мороз!"}</b></label>
-      <textarea id="letterText" rows="8" maxlength="2000" placeholder="В 2027 году я хочу…">${esc(my?.text || "")}</textarea>
-      <div class="row between"><label class="check"><input type="checkbox" id="letterSigned" ${my?.signed ? "checked" : ""}> Подписать письмо моим именем</label>
-        <span class="muted small" id="letterCount"></span></div>
-      <p class="muted small">Без подписи письмо зачитают анонимно. До финала его не видит никто, кроме вас.</p>
+  const mine = r.mine || (r.my ? [r.my] : []);
+  if (mailEdit && !mine.some((l) => l.id === mailEdit)) mailEdit = null;
+  const many = mine.length > 1;
+  body.innerHTML = mine.map((l, i) => `
+    <article class="panel letter mine" data-letter="${esc(l.id)}">
+      ${l.id === mailEdit ? letterFormHtml(l, msg, isErr) : `
+      <p class="l-num">✉️ ${many ? `Письмо ${i + 1}` : "Ваше письмо"} · ${letterDate(l.at)} · ${l.signed ? "с подписью" : "анонимно"}</p>
+      <p class="l-text">${esc(l.text)}</p>
       <div class="row">
-        <button class="btn" id="letterSave">${my ? "Сохранить изменения" : "📮 Отправить письмо"}</button>
-        ${my ? `<button type="button" class="btn secondary" id="letterDel">Удалить</button>` : ""}
-      </div>
-      <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
-    </form>
-    ${my?.pending ? `<section class="panel letter santa-reply" id="santaReply">
-      <p class="l-num">🎅 Ответ Деда Мороза</p>
-      <p class="l-text">Дед Мороз читает письмо и пишет ответ… ✍️</p>
-      <p class="muted small">Дед Мороз разбирает почту раз в пару часов. Загляните в ящик чуть позже.</p>
-    </section>` : ""}
-    ${my?.reply ? `<section class="panel letter santa-reply" id="santaReply">
-      <p class="l-num">🎅 Ответ Деда Мороза</p>
-      <p class="l-text">${esc(my.reply)}</p>
-      <p class="muted small">Ответ увидят все вместе с письмом ${LETTERS_OPEN_DAY} декабря. Измените письмо, и Дед Мороз ответит заново.</p>
-    </section>` : ""}`;
+        <button type="button" class="btn secondary" data-letter-edit="${esc(l.id)}">Изменить</button>
+        <button type="button" class="btn secondary" data-letter-del="${esc(l.id)}">Удалить</button>
+      </div>`}
+      ${l.pending ? `<div class="santa-reply" data-reply="wait">
+        <p class="l-num">⏳ Ожидаю ответа от Деда Мороза</p>
+        <p class="muted small">Дед Мороз разбирает почту раз в пару часов. Загляните в ящик чуть позже.</p>
+      </div>` : ""}
+      ${l.reply ? `<div class="santa-reply" data-reply="ok">
+        <p class="l-num">🎅 Ответ Деда Мороза</p>
+        <p class="l-text">${esc(l.reply)}</p>
+      </div>` : ""}
+    </article>`).join("")
+    + (mine.some((l) => l.reply) ? `<p class="muted small center">Ответы увидят все вместе с письмами ${LETTERS_OPEN_DAY} декабря. Измените письмо — и Дед Мороз ответит заново.</p>` : "")
+    + (mailEdit ? "" : mine.length >= (r.max || 10)
+      ? `<p class="muted center">Писем уже ${mine.length} — это максимум. Можно изменить или удалить одно из них.</p>`
+      : `<section class="panel letter" id="letterNew">${mine.length ? `<p class="l-num">✉️ Написать ещё письмо</p>` : ""}${letterFormHtml(null, mailEdit ? "" : msg, isErr)}</section>`);
   const ta = $("#letterText");
-  const upd = () => { $("#letterCount").textContent = `${ta.value.length} / 2000`; };
-  ta.addEventListener("input", upd);
-  upd();
-  $("#letterForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    $("#letterSave").disabled = true;
-    try {
-      mailState = await api("letter.set", { text: ta.value, signed: $("#letterSigned").checked });
-      renderMail(mailState.my?.reply ? "✓ Письмо в ящике. Дед Мороз уже ответил — смотрите ниже 👇" : "✓ Письмо в ящике. Дед Мороз скоро ответит 👇");
-      $("#santaReply")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch (x) { renderMail(x.message, true); $("#letterText").value = ta.value; }
-  });
-  $("#letterDel")?.addEventListener("click", async () => {
-    if (!confirm("Удалить письмо из ящика?")) return;
-    try { mailState = await api("letter.delete"); renderMail("Письмо удалено"); }
+  if (ta) {
+    const upd = () => { $("#letterCount").textContent = `${ta.value.length} / 2000`; };
+    ta.addEventListener("input", upd);
+    upd();
+    $("#letterForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("#letterSave").disabled = true;
+      const id = $("#letterForm").dataset.id || undefined;
+      const before = new Set(mine.map((l) => l.id));
+      try {
+        mailState = await api("letter.set", { id, text: ta.value, signed: $("#letterSigned").checked });
+        mailEdit = null;
+        const l = (mailState.mine || []).find((x) => (id ? x.id === id : !before.has(x.id)));
+        renderMail(l?.reply ? "✓ Письмо в ящике. Дед Мороз уже ответил 👆" : "✓ Письмо в ящике. Ожидаю ответа от Деда Мороза 👆");
+        if (l) document.querySelector(`[data-letter="${CSS.escape(l.id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        renderTiles();
+      } catch (x) {
+        const t = ta.value, sg = $("#letterSigned").checked;
+        renderMail(x.message, true);
+        if ($("#letterText")) { $("#letterText").value = t; $("#letterSigned").checked = sg; }
+      }
+    });
+    $("#letterCancel")?.addEventListener("click", () => { mailEdit = null; renderMail(); });
+  }
+  $$("[data-letter-edit]").forEach((b) => b.addEventListener("click", () => {
+    mailEdit = b.dataset.letterEdit; renderMail();
+    $("#letterText")?.focus();
+  }));
+  $$("[data-letter-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Удалить это письмо из ящика?")) return;
+    try { mailState = await api("letter.delete", { id: b.dataset.letterDel }); renderMail("Письмо удалено"); renderTiles(); }
     catch (x) { renderMail(x.message, true); }
+  }));
+  // Переход с карточки дня: к последнему ответу или к форме нового письма
+  const focus = mailFocus; mailFocus = null;
+  if (focus) requestAnimationFrame(() => {
+    const el = focus === "reply" ? [...$$('#mailBody [data-reply="ok"]')].pop() : $("#letterNew");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }
 
@@ -1863,7 +1933,11 @@ function openChat() {
   fetchChat();
   scheduleChat();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden && session) fetchChat(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !session) return;
+  fetchChat();
+  if (currentView === "calendar") loadTiles(); // например, пришёл ответ Деда Мороза
+});
 
 const chatInput = $("#chatInput");
 
