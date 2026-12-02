@@ -21,6 +21,10 @@ const lettersOpen = () => now().getTime() >= LETTERS_AT;
 const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
 const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_DAY, D.QUIZ_END_HOUR) - MSK;
 
+// «Оскар отдела»: голосуем с 00:00 OSCAR_DAY до 00:00 OSCAR_RESULTS_DAY по Москве, затем итоги видят все
+const OSCAR_FROM = Date.UTC(D.YEAR, 11, D.OSCAR_DAY) - MSK;
+const OSCAR_TO = Date.UTC(D.YEAR, 11, D.OSCAR_RESULTS_DAY) - MSK;
+
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
 
@@ -294,6 +298,53 @@ async function voteSet(u, { dm, sn }) {
   if (dm && sn && dm === sn) fail(400, "Один человек не может быть и Дедом Морозом, и Снегурочкой");
   await store.put({ pk: "vote", sk: u.sk, dm: dm || null, sn: sn || null, at: Date.now() });
   return voteGet(u);
+}
+
+/* ===== «Оскар отдела»: шуточные номинации ===== */
+// Запись oscar, sk = голосующий, picks = { id номинации: id коллеги }. Наружу — только мои голоса,
+// число проголосовавших и (после закрытия) число голосов у каждого номинанта. Кто за кого — не видит никто.
+const OSCAR_IDS = new Set(D.OSCAR_NOMS.map((n) => n.id));
+const oscarState = () => { const t = now().getTime(); return t < OSCAR_FROM ? "soon" : t < OSCAR_TO ? "open" : "closed"; };
+function oscarTally(votes, users) {
+  const names = Object.fromEntries(users.map((x) => [x.id, x.name]));
+  const res = {};
+  for (const n of D.OSCAR_NOMS) {
+    const c = {};
+    for (const v of votes) { const id = v.picks?.[n.id]; if (id && names[id] && id !== v.sk) c[id] = (c[id] || 0) + 1; }
+    res[n.id] = Object.entries(c).map(([id, k]) => ({ id, name: names[id], votes: k }))
+      .sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, "ru"));
+  }
+  return res;
+}
+async function oscarGet(u) {
+  const [votes, users] = await Promise.all([store.query("oscar"), listUsers()]);
+  const ids = new Set(users.map((x) => x.id));
+  const mine = votes.find((v) => v.sk === u.sk);
+  const my = Object.fromEntries(Object.entries(mine?.picks || {}).filter(([n, id]) => OSCAR_IDS.has(n) && ids.has(id)));
+  const state = oscarState();
+  const res = { state, opensAt: OSCAR_FROM, closesAt: OSCAR_TO, candidates: users.filter((x) => x.id !== u.sk), my,
+    voters: votes.filter((v) => ids.has(v.sk) && Object.keys(v.picks || {}).length).length };
+  // Итоги — всем после закрытия; администратору — заранее, чтобы успеть подготовить награды
+  if (state === "closed" || (isAdmin(u) && state === "open")) res.results = oscarTally(votes, users);
+  return res;
+}
+async function oscarSet(u, { picks }) {
+  const st = oscarState();
+  if (st === "soon") fail(403, `Голосование откроется ${D.OSCAR_DAY} декабря`);
+  if (st === "closed") fail(403, "Голосование завершено");
+  if (!picks || typeof picks !== "object" || Array.isArray(picks)) fail(400, "Нет голосов");
+  const ids = new Set((await listUsers()).map((x) => x.id));
+  const clean = {};
+  for (const [n, id] of Object.entries(picks)) {
+    if (!OSCAR_IDS.has(n)) fail(400, "Такой номинации нет");
+    if (id == null || id === "") continue;
+    if (!ids.has(id)) fail(400, "Номинант не найден");
+    if (id === u.sk) fail(400, "За себя голосовать нельзя — даже если очень хочется");
+    clean[n] = id;
+  }
+  if (Object.keys(clean).length) await store.put({ pk: "oscar", sk: u.sk, picks: clean, at: Date.now() });
+  else await store.del("oscar", u.sk);
+  return oscarGet(u);
 }
 
 /* ===== Викторина «Новый год по всему миру» ===== */
@@ -1001,6 +1052,7 @@ function dayPushPayload(day, next) {
   let body = `Задание: ${cut(task, 170)}`;
   if (day.d === D.LETTERS_OPEN_DAY - 1) body += " Последний день, чтобы написать письмо Деду Морозу!";
   else if (day.d === D.VOTE_RESULTS_DAY - 1) body += " Сегодня последний день, чтобы проголосовать или изменить голос!";
+  if (day.d === D.OSCAR_RESULTS_DAY - 1) body += " Последний день голосования в «Оскаре отдела»!";
   if (next && next.prep) body += `\nК следующему дню (${next.d} дек.): ${cut(next.prep, 90)}`;
   return { title: `${day.emoji} ${day.d} декабря — ${day.title}`, body, tag: `day-${day.d}`, url: SITE };
 }
@@ -1026,8 +1078,9 @@ async function dailyPush() {
 function requireAdmin(u) { if (!isAdmin(u)) fail(403, "Доступно только администратору"); }
 
 async function adminUsers() {
-  const [users, votes, letters, draws, kompls] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter"),
-    store.query("kdraw"), store.query("kompl")]);
+  const [users, votes, letters, draws, kompls, oscars] = await Promise.all([store.query("user"), store.query("vote"), store.query("letter"),
+    store.query("kdraw"), store.query("kompl"), store.query("oscar")]);
+  const oscarDone = new Set(oscars.filter((v) => Object.keys(v.picks || {}).length).map((v) => v.sk));
   // Только факт участия — за кого голосовали и что написали, администратор не видит
   const voted = new Set(votes.filter((v) => v.dm || v.sn).map((v) => v.sk));
   const wrote = new Set(letters.map((l) => l.sk));
@@ -1037,7 +1090,7 @@ async function adminUsers() {
     users: users.map((u) => ({
       id: u.sk, name: displayName(u), at: u.at || null, admin: isAdmin(u) || undefined,
       mustChange: !!u.mustChange || undefined,
-      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk), kompl: komplDone.has(u.sk),
+      joined: (u.joined || []).length, voted: voted.has(u.sk), letter: wrote.has(u.sk), kompl: komplDone.has(u.sk), oscar: oscarDone.has(u.sk),
     })).sort((a, b) => a.name.localeCompare(b.name, "ru")),
   };
 }
@@ -1071,7 +1124,7 @@ async function adminDelete(admin, { id }) {
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
-    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("kdraw", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...mine(stickers).map((x) => store.del("sticker", x.sk)),
@@ -1160,6 +1213,8 @@ async function route(req, ip) {
     case "admin.delete": requireAdmin(u); return adminDelete(u, req);
     case "vote.get": return voteGet(u);
     case "vote.set": return voteSet(u, req);
+    case "oscar.get": return oscarGet(u);
+    case "oscar.set": return oscarSet(u, req);
     case "quiz.get": return quizGet(u);
     case "quiz.start": return quizStart(u, req);
     case "quiz.answer": return quizAnswer(u, req);

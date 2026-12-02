@@ -165,7 +165,8 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-board { background: linear-gradient(150deg, rgba(255, 230, 120, .16), var(--card) 70%); }
 .t-trees { background: linear-gradient(150deg, rgba(60, 170, 80, .2), var(--card) 70%); }
 .t-kompl { background: linear-gradient(150deg, rgba(255, 110, 150, .16), var(--card) 70%); }
-.t-progress { grid-column: 1 / -1; } /* 10 разделов = ровно 5 × 2, прогресс — во всю ширину */
+.t-oscar { background: linear-gradient(150deg, rgba(255, 200, 60, .17), var(--card) 70%); }
+.t-progress { grid-column: auto; } /* 11 разделов + прогресс = ровно 6 × 2 */
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }
@@ -236,7 +237,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .slide.active { opacity: 1; }
   .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
-  .t-progress { grid-column: span 2; } /* 10 разделов + прогресс на две клетки = ровно 3 × 4 */
+  .t-progress { grid-column: auto; } /* 11 разделов + прогресс = ровно 3 × 4 */
 }
 
 /* ===== Разделы, вход, голосование, ящик, чат ===== */
@@ -314,6 +315,32 @@ select option { background: var(--bg-2); color: var(--fg); }
 .results .r-bar span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .results li.win .r-bar span { background: linear-gradient(90deg, var(--tangerine), var(--gold)); }
 .results li.win .r-name { color: var(--gold); font-weight: 700; }
+
+/* «Оскар отдела» */
+.oscar-wrap { max-width: 1100px; margin: 0 auto; padding: 8px 16px 24px; display: grid; gap: 16px; }
+.oscar-art { font-size: 4.5rem; line-height: 1; }
+.osc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; align-items: start; }
+.osc-card { display: grid; gap: 12px; margin: 0; }
+.osc-card.done { border-color: rgba(255, 212, 121, .45); }
+.osc-head { display: flex; gap: 12px; align-items: flex-start; }
+.osc-ico { font-size: 2rem; line-height: 1.1; flex: none; }
+.osc-head h3 { font-size: 1.05rem; line-height: 1.3; margin-bottom: 4px; }
+.osc-progress { width: 100%; max-width: 680px; justify-self: center; margin: 0; }
+.osc-progress .bar { margin: 10px 0; }
+.osc-progress [role=status]:empty { display: none; }
+.center-row { justify-content: center; }
+.center-row:empty { display: none; }
+.envelope { width: 100%; padding: 14px; border-radius: 14px; border: 1px dashed rgba(255, 212, 121, .6); background: rgba(255, 212, 121, .08);
+  color: var(--gold); font-weight: 700; font-size: 1rem; cursor: pointer; transition: background .2s; }
+.envelope:hover { background: rgba(255, 212, 121, .16); }
+.osc-win { display: grid; gap: 8px; animation: osc-pop .5s ease-out; }
+.osc-name { color: var(--gold); font-size: 1.25rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; }
+.osc-win summary, .osc-admin summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+.osc-win details .results { margin-top: 8px; }
+.osc-admin { width: 100%; max-width: 680px; justify-self: center; margin: 0; display: grid; gap: 8px; }
+.osc-admin summary { color: var(--gold); font-weight: 600; }
+.osc-admin h4 { margin: 12px 0 6px; font-size: .95rem; }
+@keyframes osc-pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 
 /* Ящик */
 .letter-form { display: grid; gap: 10px; }
@@ -507,8 +534,8 @@ select option { background: var(--bg-2); color: var(--fg); }
 /* Десктоп: верхнее меню вместо нижней панели */
 @media (min-width: 900px) {
   .top { flex-wrap: wrap; }
-  .topnav { display: flex; gap: 4px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
-  .topnav a { color: var(--muted); text-decoration: none; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: .92rem; }
+  .topnav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); border-radius: 24px; padding: 4px; }
+  .topnav a { white-space: nowrap; color: var(--muted); text-decoration: none; padding: 7px 12px; border-radius: 999px; font-weight: 600; font-size: .92rem; }
   .topnav a:hover { color: var(--fg); background: var(--card-hover); }
   .topnav a.active { background: var(--gold); color: #1d1600; }
   .userchip { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--line); }
@@ -520,6 +547,7 @@ select option { background: var(--bg-2); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .slide, .tile, .bar span, .sticker { transition: none; }
+  .osc-win { animation: none; }
   .kompl-draw .hat.shake { animation: none; }
   a.tile:hover { transform: none; }
 }
