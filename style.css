@@ -158,12 +158,13 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-photos { background: linear-gradient(150deg, rgba(124, 196, 255, .14), var(--card) 70%); }
 .t-vote { background: linear-gradient(150deg, rgba(255, 90, 95, .14), var(--card) 70%); }
 .t-mail { background: linear-gradient(150deg, rgba(255, 212, 121, .14), var(--card) 70%); }
+.t-kids { background: linear-gradient(150deg, rgba(255, 150, 200, .14), var(--card) 70%); }
 .t-quiz { background: linear-gradient(150deg, rgba(160, 120, 255, .15), var(--card) 70%); }
 .t-chat { background: linear-gradient(150deg, rgba(90, 209, 154, .13), var(--card) 70%); }
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }
-.t-progress, .no-api .t-progress { grid-column: 1 / -1; }
+.no-api .t-progress { grid-column: 1 / -1; }
 
 /* Карточка дня */
 .sheet {
@@ -230,6 +231,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .slide.active { opacity: 1; }
   .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
+  .t-progress { grid-column: span 2; }
 }
 
 /* ===== Разделы, вход, голосование, ящик, чат ===== */
@@ -479,6 +481,26 @@ body[data-view="chat"] .ios-hint { display: none !important; }
 .gallery .crown { position: absolute; top: 6px; left: 6px; font-size: 1.3rem; filter: drop-shadow(0 1px 2px #000); }
 .ph-del { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border: 0; border-radius: 50%;
   background: rgba(11, 16, 38, .75); color: var(--fg); cursor: pointer; }
+
+/* «Угадай, кто это» */
+.rules { text-align: left; margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; line-height: 1.45; }
+.kids-mine { display: flex; gap: 12px; align-items: center; }
+.kids-mine img { width: 88px; height: 88px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); flex: none; }
+.kids-mine .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.kids figcaption { display: grid; gap: 4px; justify-content: stretch; }
+.kids select { width: 100%; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); color: var(--fg); font-size: .85rem; }
+.kids select.set { border-color: var(--accent); }
+.kids .k-owner { font-weight: 600; font-size: .88rem; }
+.kids .k-guess { font-size: .78rem; color: var(--muted); }
+.kids figure.ok { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+.kids figure.bad { border-color: rgba(255, 90, 95, .6); }
+.kids .k-num { position: absolute; top: 6px; left: 6px; min-width: 26px; padding: 2px 7px; border-radius: 999px; background: rgba(11, 16, 38, .75); font-size: .8rem; font-weight: 700; text-align: center; }
+.scores { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.scores td { padding: 7px 4px; border-bottom: 1px solid var(--line); }
+.scores td:last-child { text-align: right; white-space: nowrap; font-weight: 600; }
+.scores tr.me td { color: var(--gold); }
+.kids-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.kids-row .btn { padding: 6px 12px; font-size: .85rem; }
 
 /* Обновление жестом «потянуть вниз» */
 html, body { overscroll-behavior-y: contain; }

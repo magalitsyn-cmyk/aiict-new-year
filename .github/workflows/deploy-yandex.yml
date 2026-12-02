@@ -61,8 +61,8 @@ jobs:
           if [ -n "${API_URL:-}" ]; then
             echo "window.AIICT_API = \"$API_URL\";" > dist/config.js
           fi
-          # photos/ — фотоальбом участников, при деплое не трогаем
-          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete --exclude "photos/*" \
+          # photos/ — фотоальбом участников, kids/ — детские фото «Угадай, кто это»: при деплое не трогаем
+          aws s3 sync dist "s3://$BUCKET" --endpoint-url "$ENDPOINT" --delete --exclude "photos/*" --exclude "kids/*" \
             --cache-control "public, max-age=300"
           # Страница, настройки и service worker — без кэша, чтобы обновления приходили сразу
           for f in index.html sw.js config.js version.js; do

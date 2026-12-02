@@ -1,6 +1,6 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, QUIZ_DAY, QUIZ_END_HOUR } = window.AIICT;
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +272,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "quiz", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "kids", "quiz", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -285,6 +285,7 @@ function showView(v) {
   document.body.dataset.view = v;
   if (v === "playlist") loadPlaylist();
   if (v === "photos") loadPhotos();
+  if (v === "kids") loadKids();
   if (v === "quiz") loadQuiz();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
@@ -394,6 +395,12 @@ function renderTiles() {
     const n = phState.photos.length;
     set("#tPhotos", n ? `${n} фото · ${phState.my ? "ваш голос ✓" : "проголосуйте ♡"}` : "Альбом пока пуст", !!n && !phState.my);
   }
+  if (kidsState) {
+    const k = kidsState;
+    set("#tKids", k.phase === "upload" ? (k.mine ? `Ваше фото загружено ✓ · всего ${k.count}` : `Загрузите детское фото · уже ${k.count}`)
+      : k.phase === "guess" ? `Угадайте, кто это · ответы в ${KIDS_REVEAL_HOUR}:00` : "🏆 Ответы открыты",
+      k.phase === "upload" ? !k.mine : k.phase === "guess" && k.photos.some((p) => !p.mine && !p.guess));
+  }
   if (quizState) {
     const q = quizState;
     const me = q.board.find((r) => r.me);
@@ -413,8 +420,9 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, vo, ma, qz] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get"), api("quiz.get")]);
+  const [pl, ph, vo, ma, qz, ki] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list")]);
   if (qz.status === "fulfilled") quizState = qz.value;
+  if (ki.status === "fulfilled") kidsState = ki.value;
   if (pl.status === "fulfilled") plState = pl.value;
   if (ph.status === "fulfilled") phState = ph.value;
   if (vo.status === "fulfilled") voteState = vo.value;
@@ -899,6 +907,129 @@ async function uploadPhotos(files) {
   phBusy = false;
   if (!errors.length) renderPhotos(`✓ Загружено: ${done} ${plural(done, ["фото", "фото", "фото"])}`);
   else renderPhotos(`Загружено ${done} из ${files.length}. Не получилось — ${errors.join("; ")}`, true);
+}
+
+/* ===== «Угадай, кто это»: детские фото ===== */
+let kidsState = null;
+let kidsBusy = false;
+const kidsLeft = (r, at) => {
+  const ms = Math.max(0, at - r.now), h = Math.floor(ms / 3600e3), m = Math.ceil((ms % 3600e3) / 60e3);
+  return h ? `${h} ч ${m} мин` : `${m} мин`;
+};
+async function loadKids() {
+  const body = $("#kidsBody");
+  if (!kidsState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { kidsState = await api("kids.list"); renderKids(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderKids(msg = "", isErr = false) {
+  const r = kidsState;
+  const cnt = `${r.count} ${plural(r.count, ["фото", "фото", "фото"])}`;
+  $("#kidsInfo").textContent = r.phase === "upload"
+    ? `Загружено ${cnt}. Фото откроются всем ${KIDS_DAY} декабря в 00:00.`
+    : r.phase === "guess"
+      ? `Фото открыты: ${cnt}. Ответы откроются в ${KIDS_REVEAL_HOUR}:00 — через ${kidsLeft(r, r.revealAt)}.`
+      : `Ответы открыты! В игре было ${cnt}.`;
+  const canUpload = r.phase === "upload" || (r.phase === "guess" && !r.mine);
+  const canDelete = r.phase === "upload" && r.mine;
+  const status = `<p class="${isErr ? "error" : "ok"}" role="status" id="kidsStatus">${msg}</p>`;
+  const myPanel = r.phase === "reveal" ? (msg ? `<section class="panel">${status}</section>` : "") : `
+    <section class="panel upload-panel">
+      ${r.mine ? `<div class="kids-mine"><img src="${esc(r.mine.url)}" alt="Ваше детское фото">
+        <div><b>Ваше фото загружено ✓</b>
+          <p class="muted small">${r.phase === "upload" ? `Его никто не увидит до ${KIDS_DAY} декабря.` : "Коллеги угадывают, чьё оно 🙂"}</p>
+          ${canDelete ? `<div class="btns">
+            <label class="btn secondary ${kidsBusy ? "busy" : ""}">Заменить<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" id="kidsInput" hidden ${kidsBusy ? "disabled" : ""}></label>
+            <button class="btn secondary" id="kidsDel">Удалить</button></div>` : ""}
+        </div></div>`
+      : canUpload ? `<label class="btn upload ${kidsBusy ? "busy" : ""}">${kidsBusy ? "⏳ Загрузка…" : "⬆️ Загрузить своё детское фото"}
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" id="kidsInput" hidden ${kidsBusy ? "disabled" : ""}></label>
+        <p class="muted small">Одно фото с новогоднего утренника. ${r.phase === "upload" ? `До ${KIDS_DAY} декабря его можно заменить или удалить.` : "Заменить его потом не получится."}</p>`
+      : ""}
+      ${status}
+    </section>`;
+
+  let main = "";
+  if (r.phase === "upload") {
+    main = `<p class="muted center">Фото коллег появятся здесь ${KIDS_DAY} декабря в 00:00 🎄</p>
+      ${r.uploaders?.length ? `<div class="list-head"><h2>Загрузили</h2><span class="muted small">видно только администратору</span></div>
+        <section class="panel">${r.uploaders.map((x) => `<div class="kids-row"><span>${esc(x.name)}</span>
+          <button class="btn secondary" data-kid-del="${esc(x.id)}">Удалить</button></div>`).join("")}</section>` : ""}`;
+  } else {
+    const others = r.photos.filter((p) => !p.mine);
+    const done = others.filter((p) => p.guess).length;
+    const opts = r.candidates.filter((c) => c.id !== session.user.id);
+    const used = new Set(others.map((p) => p.guess).filter(Boolean));
+    const head = r.phase === "guess"
+      ? `<div class="list-head"><h2>Чьё это фото?</h2><span class="muted small">ваших ответов: ${done} из ${others.length}</span></div>`
+      : `<div class="list-head"><h2>Кто есть кто</h2><span class="muted small">вы угадали ${others.filter((p) => p.correct).length} из ${others.length}</span></div>`;
+    const cards = r.photos.map((p, i) => {
+      const img = `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Детское фото № ${i + 1}" loading="lazy"></a>
+        <span class="k-num">${i + 1}</span>${p.canDelete ? `<button class="ph-del" data-kid-del="${esc(p.id)}" aria-label="Удалить фото">✕</button>` : ""}`;
+      if (r.phase === "guess") {
+        return `<figure class="${p.mine ? "mine" : ""}">${img}<figcaption>${p.mine ? `<span class="k-owner">Это вы 🙂</span>`
+          : `<select data-kid-guess="${esc(p.id)}" class="${p.guess ? "set" : ""}" aria-label="Чьё фото № ${i + 1}">
+              <option value="">Кто это?</option>
+              ${opts.map((c) => `<option value="${esc(c.id)}" ${c.id === p.guess ? "selected" : ""}>${used.has(c.id) && c.id !== p.guess ? "✓ " : ""}${esc(c.name)}</option>`).join("")}
+            </select>`}</figcaption></figure>`;
+      }
+      const cls = p.mine ? "mine" : p.correct ? "ok" : p.guess ? "bad" : "";
+      return `<figure class="${cls}">${img}<figcaption>
+        <span class="k-owner">${esc(p.owner)}${p.mine ? " (вы)" : ""}</span>
+        ${p.mine ? "" : `<span class="k-guess">${p.correct ? "✅ Вы угадали" : p.guess ? `❌ Вы думали: ${esc(p.guessName || "—")}` : "Вы не угадывали"}</span>`}
+        <span class="k-guess">Угадали: ${p.right} ${plural(p.right, ["человек", "человека", "человек"])}</span>
+      </figcaption></figure>`;
+    }).join("");
+    const scores = r.phase === "reveal" && r.scores.length ? `
+      <section class="panel"><h2>🏆 Лучшие угадчики</h2><table class="scores">${r.scores.map((s, i) => `
+        <tr class="${s.me ? "me" : ""}"><td>${i < 3 && s.right ? ["🥇", "🥈", "🥉"][i] : i + 1}</td><td>${esc(s.name)}${s.me ? " (вы)" : ""}</td><td>${s.right} из ${s.total}</td></tr>`).join("")}
+      </table></section>` : "";
+    main = scores + (r.photos.length ? `${head}<div class="gallery kids">${cards}</div>` : `<p class="muted center">Детских фото никто не загрузил.</p>`);
+  }
+  $("#kidsBody").innerHTML = myPanel + main;
+
+  $("#kidsInput")?.addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (f) uploadKid(f);
+  });
+  $("#kidsDel")?.addEventListener("click", async () => {
+    if (!confirm("Удалить ваше детское фото?")) return;
+    try { kidsState = await api("kids.delete"); renderKids("Фото удалено"); }
+    catch (x) { renderKids(x.message, true); }
+  });
+  $$("[data-kid-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Удалить это фото из игры?")) return;
+    try { kidsState = await api("kids.delete", { id: b.dataset.kidDel }); renderKids("Фото удалено"); }
+    catch (x) { renderKids(x.message, true); }
+  }));
+  $$("[data-kid-guess]").forEach((s) => s.addEventListener("change", async () => {
+    s.disabled = true;
+    try { kidsState = await api("kids.guess", { id: s.dataset.kidGuess, who: s.value || null }); renderKids(); }
+    catch (x) {
+      try { kidsState = await api("kids.list"); } catch { /* показываем прежнее состояние */ }
+      renderKids(x.message, true);
+    }
+  }));
+}
+async function uploadKid(file) {
+  kidsBusy = true;
+  renderKids("Загружаю…");
+  try {
+    const blob = await prepareImage(file);
+    const type = blob.type || "image/jpeg";
+    const { id, url } = await api("kids.upload", { type });
+    let res;
+    try { res = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": type } }); }
+    catch { throw new Error("нет связи с хранилищем"); }
+    if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
+    kidsState = await api("kids.add", { id });
+    kidsBusy = false;
+    renderKids("✓ Фото загружено");
+  } catch (e) {
+    kidsBusy = false;
+    renderKids(`Не получилось: ${e.message}`, true);
+  }
 }
 
 /* ===== Ящик Деда Мороза ===== */
