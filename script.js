@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", board: "🏆 Приклеить стикер" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +272,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -289,6 +289,7 @@ function showView(v) {
   if (v === "photos" || v === "trees") loadPhotos(v);
   if (v === "kids") loadKids();
   if (v === "quiz") loadQuiz();
+  if (v === "board") loadBoard();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
@@ -412,6 +413,10 @@ function renderTiles() {
       : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
       : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_HOUR}:00`, q.state === "open" && q.status !== "done");
   }
+  if (boardState) {
+    const b = boardState, n = b.stickers.length;
+    set("#tBoard", n ? `${n} ${plural(n, ["стикер", "стикера", "стикеров"])}${b.mine ? " · ваш ✓" : " · приклейте свой"}` : "Приклейте первый стикер", !b.mine);
+  }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
@@ -424,8 +429,9 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list")]);
+  const [pl, ph, tr, vo, ma, qz, ki, bo] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("board.list")]);
+  if (bo.status === "fulfilled") boardState = bo.value;
   if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
   if (pl.status === "fulfilled") plState = pl.value;
@@ -1042,6 +1048,106 @@ async function uploadKid(file) {
     kidsBusy = false;
     renderKids(`Не получилось: ${e.message}`, true);
   }
+}
+
+/* ===== Доска итогов ===== */
+let boardState = null;
+let boardEdit = null;   // id стикера, который правим, или null
+const STICKER_COLORS = [["yellow", "Жёлтый"], ["pink", "Розовый"], ["green", "Зелёный"], ["blue", "Голубой"], ["orange", "Оранжевый"], ["violet", "Сиреневый"]];
+async function loadBoard() {
+  const body = $("#boardBody");
+  if (!boardState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { boardState = await api("board.list"); renderBoard(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+// Наклон стикера — стабильный по id, чтобы при обновлении доска не «прыгала»
+const stickerTilt = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0; return ((Math.abs(h) % 7) - 3) * 0.6; };
+function renderBoard(msg = "", isErr = false) {
+  const r = boardState;
+  const editing = boardEdit ? r.stickers.find((s) => s.id === boardEdit && s.mine) : null;
+  if (!editing) boardEdit = null;
+  const canAdd = editing || r.mine < r.max;
+  const color = editing?.color || $("input[name=stColor]:checked")?.value || "yellow";
+  const n = r.stickers.length;
+  const form = canAdd ? `
+    <form class="panel sticker-form narrow-panel" id="stickerForm">
+      <label for="stickerText"><b>${editing ? "✏️ Правим стикер" : "Чем я горжусь в 2026 году"}</b></label>
+      <div class="sticker-edit st-${esc(color)}" id="stickerPreview">
+        <textarea id="stickerText" rows="4" maxlength="300" placeholder="Например: запустил первый проект с нейросетью 🚀">${esc(editing?.text || "")}</textarea>
+      </div>
+      <div class="row between">
+        <div class="swatches" role="radiogroup" aria-label="Цвет стикера">
+          ${STICKER_COLORS.map(([c, name]) => `<label class="swatch st-${c}" title="${name}"><input type="radio" name="stColor" value="${c}" ${c === color ? "checked" : ""} aria-label="${name}"></label>`).join("")}
+        </div>
+        <span class="muted small" id="stickerCount"></span>
+      </div>
+      <label class="check"><input type="checkbox" id="stickerAnon" ${editing && editing.from === null ? "checked" : ""}> 🕶️ Анонимно — без моего имени</label>
+      <div class="row">
+        <button class="btn" id="stickerSave">${editing ? "Сохранить" : "📌 Приклеить стикер"}</button>
+        ${editing ? `<button type="button" class="btn secondary" id="stickerCancel">Отмена</button>` : ""}
+      </div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${msg}</p>
+    </form>` : `<section class="panel narrow-panel"><p class="center">Вы приклеили ${r.max} стикеров — это максимум. Чтобы добавить новый, измените или снимите один из своих.</p>
+      ${msg ? `<p class="${isErr ? "error" : "ok"} center" role="status">${msg}</p>` : ""}</section>`;
+  const board = n ? `
+    <p class="muted center board-stat">На доске ${n} ${plural(n, ["стикер", "стикера", "стикеров"])} от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}</p>
+    <div class="board" id="board">${r.stickers.map((s) => `
+      <article class="sticker st-${esc(s.color)} ${s.mine ? "mine" : ""}" style="--tilt:${stickerTilt(s.id)}deg">
+        <p class="st-text">${esc(s.text)}</p>
+        <div class="st-foot">
+          <span class="st-from">— ${s.from ? esc(s.from) : "Аноним 🕶️"}${s.mine ? " · ваш" : ""}</span>
+          <span class="st-acts">
+            ${s.mine ? `<button type="button" data-st-edit="${esc(s.id)}" aria-label="Изменить" title="Изменить">✏️</button>` : ""}
+            ${s.canDelete ? `<button type="button" data-st-del="${esc(s.id)}" aria-label="Снять стикер" title="Снять стикер">✕</button>` : ""}
+            <button type="button" class="clap ${s.clapped ? "on" : ""}" ${s.mine ? "disabled" : `data-st-clap="${esc(s.id)}"`}
+              aria-pressed="${s.clapped}" title="${s.mine ? "Хлопки вашему стикеру" : "Похлопать"}">👏 <b>${s.claps || ""}</b></button>
+          </span>
+        </div>
+      </article>`).join("")}</div>`
+    : `<p class="muted center">Доска пока пустая. Приклейте первый стикер!</p>`;
+  $("#boardBody").innerHTML = form + board;
+
+  const ta = $("#stickerText");
+  if (ta) {
+    const upd = () => { $("#stickerCount").textContent = `${ta.value.length} / 300`; };
+    ta.addEventListener("input", upd);
+    upd();
+    $$("input[name=stColor]").forEach((x) => x.addEventListener("change", () => {
+      $("#stickerPreview").className = `sticker-edit st-${x.value}`;
+    }));
+    if (editing) ta.focus({ preventScroll: true });
+    $("#stickerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("#stickerSave").disabled = true;
+      const data = { text: ta.value, color: $("input[name=stColor]:checked")?.value, anon: $("#stickerAnon").checked };
+      const wasEdit = !!boardEdit;
+      try {
+        boardState = await api(wasEdit ? "board.edit" : "board.add", wasEdit ? { id: boardEdit, ...data } : data);
+        boardEdit = null;
+        renderBoard(wasEdit ? "✓ Стикер изменён" : "✓ Стикер на доске");
+      } catch (x) {
+        renderBoard(x.message, true);
+        if ($("#stickerText")) { $("#stickerText").value = data.text; $("#stickerAnon").checked = data.anon; }
+      }
+    });
+    $("#stickerCancel")?.addEventListener("click", () => { boardEdit = null; renderBoard(); });
+  }
+  $$("[data-st-edit]").forEach((b) => b.addEventListener("click", () => {
+    boardEdit = b.dataset.stEdit;
+    renderBoard();
+    $("#stickerForm")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  $$("[data-st-del]").forEach((b) => b.addEventListener("click", async () => {
+    const s = r.stickers.find((x) => x.id === b.dataset.stDel);
+    if (!confirm(s?.mine ? "Снять стикер с доски?" : "Снять чужой стикер с доски? Это действие администратора.")) return;
+    try { boardState = await api("board.delete", { id: b.dataset.stDel }); renderBoard("Стикер снят"); }
+    catch (x) { renderBoard(x.message, true); }
+  }));
+  $$("[data-st-clap]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { boardState = await api("board.clap", { id: b.dataset.stClap }); renderBoard(); }
+    catch (x) { renderBoard(x.message, true); }
+  }));
 }
 
 /* ===== Ящик Деда Мороза ===== */

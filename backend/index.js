@@ -414,6 +414,65 @@ async function letterDelete(u) {
   return letterGet(u);
 }
 
+/* ===== Доска итогов: стикеры «Чем я горжусь в 2026 году» ===== */
+// Запись sticker, sk = время + случайный хвост. Стикеры видят все сразу; подпись — по желанию автора.
+// У анонимного стикера наружу не уходит ничего, что указывает на автора (ни id, ни имя, ни время).
+// Хлопки 👏 — множество id пользователей, наружу — только число и «хлопнул ли я».
+const STICKER_MAX = 5, STICKER_LEN = 300;
+const STICKER_COLORS = ["yellow", "pink", "green", "blue", "orange", "violet"];
+const stickerOut = (s, u) => {
+  const claps = s.claps || [];
+  return { id: s.sk, text: s.text, color: s.color, from: s.anon ? null : s.name, mine: s.uid === u.sk,
+    claps: claps.length, clapped: claps.includes(u.sk), ...(s.uid === u.sk || isAdmin(u) ? { canDelete: true } : {}) };
+};
+async function boardList(u) {
+  const all = await store.query("sticker", { desc: true });
+  return { stickers: all.map((s) => stickerOut(s, u)), max: STICKER_MAX, mine: all.filter((s) => s.uid === u.sk).length,
+    authors: new Set(all.map((s) => s.uid)).size };
+}
+function cleanSticker({ text, color }) {
+  const t = String(text || "").trim().replace(/\n{3,}/g, "\n\n");
+  if (t.length < 2) fail(400, "Напишите, чем вы гордитесь");
+  if (t.length > STICKER_LEN) fail(400, `Стикер длиннее ${STICKER_LEN} символов`);
+  return { text: t, color: STICKER_COLORS.includes(color) ? color : STICKER_COLORS[0] };
+}
+async function boardAdd(u, req) {
+  const { text, color } = cleanSticker(req);
+  const mine = (await store.query("sticker")).filter((s) => s.uid === u.sk).length;
+  if (mine >= STICKER_MAX) fail(400, `Можно повесить не больше ${STICKER_MAX} стикеров`);
+  const ts = Date.now();
+  await store.put({ pk: "sticker", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`,
+    uid: u.sk, name: displayName(u), text, color, anon: !!req.anon, at: ts, claps: [] });
+  return boardList(u);
+}
+async function ownSticker(u, id) {
+  const s = await store.get("sticker", String(id || ""));
+  if (!s) fail(404, "Стикер не найден");
+  return s;
+}
+async function boardEdit(u, req) {
+  const s = await ownSticker(u, req.id);
+  if (s.uid !== u.sk) fail(403, "Изменить стикер может только автор");
+  const { text, color } = cleanSticker(req);
+  await store.put({ ...s, text, color, anon: !!req.anon, name: displayName(u) });
+  return boardList(u);
+}
+async function boardDelete(u, { id }) {
+  const s = await ownSticker(u, id);
+  if (s.uid !== u.sk && !isAdmin(u)) fail(403, "Снять стикер может только автор или администратор");
+  await store.del("sticker", s.sk);
+  if (s.uid !== u.sk) console.log(`admin ${u.sk}: deleted sticker ${s.sk}`);
+  return boardList(u);
+}
+async function boardClap(u, { id }) {
+  const s = await ownSticker(u, id);
+  if (s.uid === u.sk) fail(400, "Своему стикеру хлопать нельзя");
+  const claps = new Set(s.claps || []);
+  if (claps.has(u.sk)) claps.delete(u.sk); else claps.add(u.sk);
+  await store.put({ ...s, claps: [...claps] });
+  return boardList(u);
+}
+
 /* ===== Новогодний плейлист (Яндекс Музыка) ===== */
 // Одна песня на человека; ссылку можно заменить или удалить. Список видят все.
 const YM_HOST = /^(?:www\.)?music\.yandex\.(?:ru|com|by|kz|uz)$/;
@@ -919,16 +978,18 @@ async function adminResetPin(admin, { id }) {
   console.log(`admin ${admin.sk}: PIN reset for ${u.sk}`);
   return { pin, name: displayName(u) };
 }
-// Удаление учётной записи вместе с голосом, письмом, песней, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+// Удаление учётной записи вместе с голосом, письмом, песней, стикерами, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs, kid] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk)]);
+  const [subs, creds, songs, kid, stickers] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"),
+    store.get("kid", u.sk), store.query("sticker")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
     store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
+    ...mine(stickers).map((x) => store.del("sticker", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
@@ -1020,6 +1081,11 @@ async function route(req, ip) {
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u);
+    case "board.list": return boardList(u);
+    case "board.add": return boardAdd(u, req);
+    case "board.edit": return boardEdit(u, req);
+    case "board.delete": return boardDelete(u, req);
+    case "board.clap": return boardClap(u, req);
     case "song.list": return songList(u);
     case "song.lookup": return songLookup(req);
     case "song.add": case "song.set": return songAdd(u, req);
