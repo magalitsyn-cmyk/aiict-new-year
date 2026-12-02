@@ -119,6 +119,7 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
   transition: opacity .25s, transform .25s, border-color .25s; opacity: .55; transform: scale(.97);
 }
 .slide.active { opacity: 1; transform: none; }
+.slide { cursor: pointer; }
 .slide.is-today { border-color: var(--gold); background: linear-gradient(160deg, rgba(255, 212, 121, .18), var(--card) 65%); }
 .slide.is-final { border-color: rgba(255, 159, 67, .55); }
 .s-label { display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--muted); }
@@ -142,7 +143,6 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .s-next b { color: var(--gold); }
 .s-actions { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
 .s-actions .btn { flex: 1 1 auto; padding: 10px 12px; text-align: center; text-decoration: none; font-size: .92rem; }
-.s-actions .btn.more { flex: 0 0 auto; width: 46px; }
 .s-actions a.btn { flex-basis: 100%; }
 
 /* Плитки разделов */
