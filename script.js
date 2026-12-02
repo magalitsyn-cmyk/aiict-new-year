@@ -353,6 +353,7 @@ let calActive = focusDay().d;
 function slideHtml(day) {
   const st = stateOf(day);
   const next = st === "today" ? DAYS.find((d) => stateOf(d) === "future") : null;
+  const link = linkBtn(day, "btn");
   return `<article class="slide is-${st} ${day.final ? "is-final" : ""}" id="day-${day.d}" data-d="${day.d}"
       aria-label="${day.d} декабря: ${esc(day.title)}">
     <p class="s-label"><span class="pill">${STATE_LABEL[st]}</span> ${dayLong(day)}</p>
@@ -361,10 +362,7 @@ function slideHtml(day) {
     ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
     ${mailStatusHtml(day)}
     ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
-    <div class="s-actions">
-      ${linkBtn(day, "btn")}
-      <button class="btn secondary more" data-open="${day.d}" aria-label="Подробнее">···</button>
-    </div>
+    ${link ? `<div class="s-actions">${link}</div>` : ""}
   </article>`;
 }
 function pillHtml(day, i) {
@@ -421,6 +419,15 @@ $("#calToday").addEventListener("click", () => goToDay(focusDay().d));
 $("#days").addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { e.preventDefault(); stepDay(-1); }
   if (e.key === "ArrowRight") { e.preventDefault(); stepDay(1); }
+  if (e.key === "Enter" && !e.target.closest("a,button")) { e.preventDefault(); openDay(calActive); }
+});
+// Нажатие на карточку открывает подробности; на боковую — сначала прокручивает к ней
+$("#days").addEventListener("click", (e) => {
+  if (e.target.closest("a,button,input,textarea,select,label")) return;
+  const slide = e.target.closest(".slide");
+  if (!slide || getSelection().toString()) return;
+  const n = Number(slide.dataset.d);
+  n === calActive ? openDay(n) : goToDay(n);
 });
 
 /* ===== Плитки разделов: краткий статус ===== */
