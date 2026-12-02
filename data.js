@@ -43,6 +43,9 @@
   const FLAKES_DAY = 8;
   const FLAKES_RESULTS_HOUR = 16;
   const FLAKES_RESULTS_MIN = 30;
+  // Фотоконкурсы: голосование до [день, час, минута] по Москве — тогда определяется победитель.
+  // В «Фото» и «Ёлках» загружать можно и позже, но такие снимки идут вне конкурса
+  const ALBUM_RESULTS = { photos: [7, 16, 30], trees: [11, 16, 30], flakes: [FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN] };
   // Шуточные номинации. id не менять после начала голосования: по ним хранятся голоса
   const OSCAR_NOMS = [
     { id: "meetings", emoji: "🛡️", title: "Самый стойкий к совещаниям", text: "Пережил(а) больше всех созвонов и ни разу не уснул(а). По крайней мере, с открытыми глазами." },
@@ -94,7 +97,7 @@
       text: "Как встречают Новый год в разных странах мира? Во вкладке «Викторина» каждому 10 вопросов по 20 секунд, отвечаем без интернета. Только сегодня до 16:00, потом объявляем победителя!",
       prep: "Пройти викторину до 16:00, полагаясь только на эрудицию и интуицию" },
     { d: 11, w: 1, emoji: "🎄", link: "trees", title: "Ёлка из подручного",
-      text: "Каждый кабинет собирает ёлку из всего, кроме ёлки: стаканчиков, папок, книг, коробок, проводов. Фотографируем, загружаем в альбом «Ёлки» и голосуем за самую изобретательную.",
+      text: "Каждый кабинет собирает ёлку из всего, кроме ёлки: стаканчиков, папок, книг, коробок, проводов. Фотографируем, загружаем в альбом «Ёлки» и голосуем за самую изобретательную. Голосование — до 16:30: в это время определяем победителя. Фото, загруженные позже, идут вне конкурса.",
       prep: "Идея ёлки и офисный «материал» для неё" },
     { d: 14, w: 2, emoji: "🧶", title: "День новогоднего свитера",
       text: "Приходим в самом праздничном или самом нелепом свитере, голосуем за лучший.",
@@ -151,7 +154,7 @@
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
     RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
-    FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN };
+    FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN, ALBUM_RESULTS };
   if (typeof module !== "undefined" && module.exports) module.exports = data;
   else root.AIICT = data;
 })(typeof self !== "undefined" ? self : this);
