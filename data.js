@@ -18,7 +18,9 @@
   // «Оскар отдела»: голосование открывается в 00:00 OSCAR_DAY, итоги — в 00:00 OSCAR_RESULTS_DAY по Москве (вручаем на финале)
   const OSCAR_DAY = 22;
   const OSCAR_RESULTS_DAY = 29;
-  // «Доска итогов»: в 00:00 BOARD_RESULTS_DAY по Москве открывается автор стикера с кубком (больше всех хлопков), доска замирает
+  // «Доска итогов»: клеить стикеры и хлопать можно с 00:00 BOARD_DAY по Москве (день события в календаре);
+  // в 00:00 BOARD_RESULTS_DAY по Москве открывается автор стикера с кубком (больше всех хлопков), доска замирает
+  const BOARD_DAY = 15;
   const BOARD_RESULTS_DAY = 29;
   // Турнир по дартсу: у каждого DARTS_THROWS бросков, побеждает набравший больше очков. Результаты заносит администратор
   const DARTS_DAY = 21;
@@ -98,7 +100,7 @@
       text: "Приходим в самом праздничном или самом нелепом свитере, голосуем за лучший.",
       prep: "Самый праздничный (или самый нелепый) свитер" },
 
-    { d: 15, w: 2, emoji: "🏆", link: "board", title: "Доска итогов",
+    { d: BOARD_DAY, w: 2, emoji: "🏆", link: "board", title: "Доска итогов",
       text: "Клеим во вкладке «Доска» стикер «Чем я горжусь в 2026 году». Все стикеры анонимные. Похлопать 👏 можно трём чужим стикерам; на самом популярном появляется кубок 🏆, а его автора узнаем на финале.",
       prep: "Вспомнить, чем вы гордитесь в 2026 году, и приклеить стикер во вкладке «Доска»" },
     { d: 16, w: 2, emoji: "🍫", title: "Бар горячего шоколада",
@@ -148,7 +150,7 @@
 
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
-    RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
+    RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
     FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN };
   if (typeof module !== "undefined" && module.exports) module.exports = data;
   else root.AIICT = data;

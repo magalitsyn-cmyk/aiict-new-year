@@ -308,7 +308,13 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
   // Доска итогов: стикеры всегда анонимные, 3 хлопка на человека, кубок и автор победителя в день итогов
+  const nowBefore = process.env.NOW_OVERRIDE;
+  process.env.NOW_OVERRIDE = "2026-12-14T23:59:00+03:00";
+  r = await call("board.list", { token: ivan }); assert.equal(r.open, false);
+  r = await call("board.add", { token: ivan, text: "Рановато" }); assert.equal(r.status, 403, "до дня события не клеят");
+  process.env.NOW_OVERRIDE = "2026-12-15T00:00:01+03:00";
   r = await call("board.list", { token: ivan }); assert.equal(r.stickers.length, 0); assert.equal(r.max, 5); assert.equal(r.clapMax, 3);
+  assert.equal(r.open, true);
   r = await call("board.add", { token: ivan, text: " " }); assert.equal(r.status, 400, "пустой стикер");
   r = await call("board.add", { token: ivan, text: "x".repeat(301) }); assert.equal(r.status, 400, "слишком длинный");
   r = await call("board.add", { token: ivan, text: "Запустили сервис распознавания", color: "green", anon: false });
@@ -361,10 +367,12 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   }
   r = await ac("board.delete", { token: admin, id: anonSt.id }); assert.ok(!r.stickers.some((s) => s.id === anonSt.id));
   r = await call("board.delete", { token: ivan, id: ivIds[2] }); assert.equal(r.mine, 4);
+  process.env.NOW_OVERRIDE = "2026-12-15T12:00:00+03:00";
   const tmp2 = (await ac("register", { last: "Стикерный", first: "Тест", pin: "919191" })).token;
   await call("board.add", { token: tmp2, text: "Уйду со стикером" });
   await ac("admin.delete", { token: admin, id: "стикерный|тест" });
   r = await call("board.list", { token: ivan }); assert.ok(!r.stickers.some((s) => s.text === "Уйду со стикером"), "стикеры удалённого убраны");
+  process.env.NOW_OVERRIDE = nowBefore;
 
   // Подпись ссылок SigV4 — пример из документации AWS (presigned URL, GET test.txt)
   const { presign } = require("./index.js")._internal;

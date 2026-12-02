@@ -526,6 +526,8 @@ async function letterDelete(u, { id } = {}) {
 // BOARD_RESULTS_DAY открывается имя его автора (при ничьей — всех лидеров), а доска замирает.
 const STICKER_MAX = 5, STICKER_LEN = 300, BOARD_CLAPS = 3;
 const STICKER_COLORS = ["yellow", "pink", "green", "blue", "orange", "violet"];
+const BOARD_FROM = Date.UTC(D.YEAR, 11, D.BOARD_DAY) - MSK;
+const boardOpen = () => now().getTime() >= BOARD_FROM;
 const BOARD_RESULTS_AT = Date.UTC(D.YEAR, 11, D.BOARD_RESULTS_DAY) - MSK;
 const boardRevealed = () => now().getTime() >= BOARD_RESULTS_AT;
 const clapCount = (s) => (s.claps || []).length;
@@ -541,7 +543,7 @@ async function boardList(u) {
   });
   return { stickers, max: STICKER_MAX, mine: all.filter((s) => s.uid === u.sk).length, authors: new Set(all.map((s) => s.uid)).size,
     clapMax: BOARD_CLAPS, clapsUsed: all.filter((s) => (s.claps || []).includes(u.sk)).length,
-    revealed, resultsAt: BOARD_RESULTS_AT };
+    open: boardOpen(), opensAt: BOARD_FROM, revealed, resultsAt: BOARD_RESULTS_AT };
 }
 function cleanSticker({ text, color }) {
   const t = String(text || "").trim().replace(/\n{3,}/g, "\n\n");
@@ -549,7 +551,10 @@ function cleanSticker({ text, color }) {
   if (t.length > STICKER_LEN) fail(400, `Стикер длиннее ${STICKER_LEN} символов`);
   return { text: t, color: STICKER_COLORS.includes(color) ? color : STICKER_COLORS[0] };
 }
-const boardLocked = () => { if (boardRevealed()) fail(403, "Итоги доски уже подведены: стикеры и хлопки больше не меняются"); };
+const boardLocked = () => {
+  if (!boardOpen()) fail(403, `Доска откроется ${D.BOARD_DAY} декабря`);
+  if (boardRevealed()) fail(403, "Итоги доски уже подведены: стикеры и хлопки больше не меняются");
+};
 async function boardAdd(u, req) {
   boardLocked();
   const { text, color } = cleanSticker(req);
