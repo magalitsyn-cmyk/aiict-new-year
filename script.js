@@ -537,7 +537,19 @@ function openDay(n) {
     </div>`;
   const dlg = $("#sheet");
   if (!dlg.open) dlg.showModal();
+  // Состояние ящика ещё не пришло — подгружаем, чтобы кнопка показала «Прочитать ответ», а не «Написать письмо»
+  if (day.link === "mail" && API && session && !mailState) api("letter.get").then((r) => { mailState = r; renderMailLinks(); }).catch(() => {});
 }
+// Ссылка на раздел, который уже стоит в адресе, не вызывает hashchange — и кнопка выглядела неработающей
+// (так было с «Написать письмо» в окне дня). Открываем раздел сами и закрываем окно дня.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const v = a.getAttribute("href").slice(1);
+  if (!VIEWS.includes(v)) return;
+  if ($("#sheet").open) $("#sheet").close();
+  if (location.hash.slice(1) === v) { e.preventDefault(); showView(v); }
+});
 function renderProgress() {
   const total = DAYS.length;
   const count = DAYS.filter((d) => stateOf(d) !== "future").length;
