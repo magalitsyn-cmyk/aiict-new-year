@@ -352,9 +352,8 @@ let calActive = focusDay().d;
 
 function slideHtml(day) {
   const st = stateOf(day);
-  const isJoined = joined.has(day.d);
   const next = st === "today" ? DAYS.find((d) => stateOf(d) === "future") : null;
-  return `<article class="slide is-${st} ${day.final ? "is-final" : ""} ${isJoined ? "joined" : ""}" id="day-${day.d}" data-d="${day.d}"
+  return `<article class="slide is-${st} ${day.final ? "is-final" : ""}" id="day-${day.d}" data-d="${day.d}"
       aria-label="${day.d} декабря: ${esc(day.title)}">
     <p class="s-label"><span class="pill">${STATE_LABEL[st]}</span> ${dayLong(day)}</p>
     <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
@@ -364,7 +363,6 @@ function slideHtml(day) {
     ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
     <div class="s-actions">
       ${linkBtn(day, "btn")}
-      <button class="btn ${isJoined ? "joined" : "secondary"}" data-join="${day.d}">${isJoined ? "✓ Участвую" : "Буду участвовать"}</button>
       <button class="btn secondary more" data-open="${day.d}" aria-label="Подробнее">···</button>
     </div>
   </article>`;
@@ -372,7 +370,7 @@ function slideHtml(day) {
 function pillHtml(day, i) {
   const st = stateOf(day);
   const gap = i > 0 && DAYS[i - 1].w !== day.w ? " week-start" : "";
-  return `<button class="dpill is-${st}${gap}${joined.has(day.d) ? " joined" : ""}" role="tab" data-go="${day.d}"
+  return `<button class="dpill is-${st}${gap}" role="tab" data-go="${day.d}"
       aria-label="${day.d} декабря: ${esc(day.title)}"><small>${WD[dateOf(day).getDay()]}</small><b>${day.d}</b><span>${day.emoji}</span></button>`;
 }
 function renderCalendar() {
@@ -518,7 +516,6 @@ async function loadTiles() {
 function openDay(n) {
   const day = DAYS.find((d) => d.d === n);
   if (!day) return;
-  const isJoined = joined.has(day.d);
   $("#sheetBody").innerHTML = `
     <p class="s-date">${WD_FULL[dateOf(day).getDay()]}, ${day.d} декабря · ${esc(WEEKS[day.w].theme)}</p>
     ${iconHtml(day, "s-emoji")}
@@ -529,30 +526,15 @@ function openDay(n) {
     ${mailStatusHtml(day)}
     ${linkBtn(day)}
     <div class="actions">
-      <button class="btn ${isJoined ? "joined" : ""}" data-join="${day.d}">${isJoined ? "✓ Я участвую" : "Буду участвовать"}</button>
       <button class="btn secondary" data-ics="${day.d}">📅 В календарь</button>
     </div>`;
   const dlg = $("#sheet");
   if (!dlg.open) dlg.showModal();
 }
-function toggleJoin(n) {
-  joined.has(n) ? joined.delete(n) : joined.add(n);
-  store.set("aiict-joined", [...joined]);
-  if (session) {
-    session.user.joined = [...joined];
-    saveSession();
-    api("setJoined", { joined: [...joined] }).catch(() => {});
-  }
-  renderCalendar();
-  renderProgress();
-  if ($("#sheet").open) openDay(n);
-}
 function renderProgress() {
   const total = DAYS.length;
-  const count = DAYS.filter((d) => joined.has(d.d)).length;
-  $("#progressText").textContent = count
-    ? `Участвую в ${count} из ${total} событий`
-    : `Пока 0 из ${total} событий`;
+  const count = DAYS.filter((d) => stateOf(d) !== "future").length;
+  $("#progressText").textContent = `Позади ${count} из ${total} событий`;
   $("#progressBar").style.width = `${Math.round((count / total) * 100)}%`;
 }
 
@@ -905,7 +887,7 @@ function renderDarts() {
         <thead><tr><th>Место</th><th>Участник</th><th>Очки</th></tr></thead>
         <tbody>${d.rows.map((r) => `<tr class="${r.place === 1 ? "win" : ""} ${r.me ? "me" : ""}">
           <td>${r.place ? (["🥇", "🥈", "🥉"][r.place - 1] || r.place) : "—"}</td>
-          <td>${esc(r.name)}${r.me ? ` <span class="tag">вы</span>` : ""}${r.joined ? ` <span class="tag info" title="Отметил(а) «Буду участвовать»">записан(а)</span>` : ""}</td>
+          <td>${esc(r.name)}${r.me ? ` <span class="tag">вы</span>` : ""}</td>
           <td>${cell(r)}</td></tr>`).join("")}</tbody>
       </table>
     </section>`;
@@ -2298,10 +2280,9 @@ $("#adminBody").addEventListener("click", async (e) => {
 
 /* ===== События интерфейса ===== */
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-open],[data-join],[data-ics]");
+  const t = e.target.closest("[data-open],[data-ics]");
   if (!t) return;
   if (t.dataset.open) openDay(Number(t.dataset.open));
-  else if (t.dataset.join) toggleJoin(Number(t.dataset.join));
   else if (t.dataset.ics) downloadIcs([DAYS.find((d) => d.d === Number(t.dataset.ics))], `aiict-${t.dataset.ics}-dec.ics`);
 });
 $("#icsAll").addEventListener("click", () => downloadIcs(DAYS, "aiict-advent-2026.ics"));
