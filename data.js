@@ -41,6 +41,9 @@
   const FLAKES_DAY = 8;
   const FLAKES_RESULTS_HOUR = 16;
   const FLAKES_RESULTS_MIN = 30;
+  // Фотоконкурсы: голосование до [день, час, минута] по Москве — тогда определяется победитель.
+  // В «Фото» и «Ёлках» загружать можно и позже, но такие снимки идут вне конкурса
+  const ALBUM_RESULTS = { photos: [7, 16, 30], trees: [11, 16, 30], flakes: [FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN] };
   // Шуточные номинации. id не менять после начала голосования: по ним хранятся голоса
   const OSCAR_NOMS = [
     { id: "meetings", emoji: "🛡️", title: "Самый стойкий к совещаниям", text: "Пережил(а) больше всех созвонов и ни разу не уснул(а). По крайней мере, с открытыми глазами." },
@@ -149,7 +152,7 @@
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
     RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
-    FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN };
+    FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN, ALBUM_RESULTS };
   if (typeof module !== "undefined" && module.exports) module.exports = data;
   else root.AIICT = data;
 })(typeof self !== "undefined" ? self : this);

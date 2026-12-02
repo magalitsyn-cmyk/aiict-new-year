@@ -3,7 +3,7 @@
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
   RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
-  FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN } = window.AIICT;
+  ALBUM_RESULTS } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -1147,15 +1147,19 @@ function renderPhotos(album, msg = "", isErr = false) {
   const A = albums[album];
   const { photos, my, voters, limit = 30, hidden = false, closed = false } = A.state;
   const n = photos.length;
-  const top = hidden ? 0 : Math.max(0, ...photos.map((p) => p.votes || 0));
+  const top = hidden ? 0 : Math.max(0, ...photos.filter((p) => !p.late).map((p) => p.votes || 0));
+  const [rd, rh, rm] = ALBUM_RESULTS[album];
+  const until = `${rh}:${String(rm).padStart(2, "0")} МСК ${rd} декабря`;
   const mineCount = photos.filter((p) => p.mine).length;
   const body = $(`#${album}Body`);
-  const single = limit === 1, full = mineCount >= limit || closed;
+  const single = limit === 1, full = mineCount >= limit || (single && closed);
   const label = (p) => p.name ? `${esc(p.name)}${p.mine ? " (вы)" : ""}` : "❄️ Аноним";
   body.innerHTML = `
     <section class="panel upload-panel">
-      ${album === "flakes" ? `<p class="flakes-when">${closed ? "🏆 Голосование закрыто — победитель объявлен!"
-        : `⏳ Число голосов скрыто до ${FLAKES_RESULTS_HOUR}:${String(FLAKES_RESULTS_MIN).padStart(2, "0")} МСК ${FLAKES_DAY} декабря — тогда объявим победителя.`}</p>` : ""}
+      <p class="flakes-when">${album === "flakes"
+        ? (closed ? "🏆 Голосование закрыто — победитель объявлен!" : `⏳ Число голосов скрыто до ${until} — тогда объявим победителя.`)
+        : closed ? "🏆 Голосование закрыто — победитель определён! Новые фото можно загружать, но они идут вне конкурса."
+        : `⏳ Голосование до ${until} — тогда определим победителя. Фото, загруженные позже, пойдут вне конкурса.`}</p>
       ${full && single && !A.busy ? "" : `<label class="btn upload ${A.busy ? "busy" : ""}">${A.busy ? "⏳ Загрузка…" : A.upload}
         <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" ${single ? "" : "multiple"} data-ph-input hidden ${A.busy ? "disabled" : ""}>
       </label>`}
@@ -1170,16 +1174,16 @@ function renderPhotos(album, msg = "", isErr = false) {
       ${voters ? `<span class="muted small">${voters} ${plural(voters, ["голос", "голоса", "голосов"])}</span>` : ""}
     </div>
     ${n ? `<div class="gallery">${photos.map((p) => {
-      const leader = top > 0 && p.votes === top;
+      const leader = !p.late && top > 0 && p.votes === top;
       const voted = p.id === my;
       return `<figure class="${leader ? "leader" : ""} ${p.mine ? "mine" : ""}">
         <a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.thumb || p.url)}" alt="Фото: ${p.name ? esc(p.name) : "автор скрыт"}" loading="lazy" decoding="async"></a>
         ${leader ? `<span class="crown" title="Лидер голосования">🏆</span>` : ""}
         ${p.canDelete ? `<button class="ph-del" data-ph-del="${esc(p.id)}" aria-label="Удалить фото">✕</button>` : ""}
         <figcaption>
-          <span class="ph-name">${label(p)}</span>
-          <button class="ph-vote ${voted ? "on" : ""}" data-ph-vote="${esc(p.id)}" ${p.mine ? "disabled title=\"Своё фото\"" : closed ? "disabled title=\"Голосование закрыто\"" : ""}
-            aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"}${p.votes == null ? "" : ` ${p.votes}`}</button>
+          <span class="ph-name">${label(p)}${p.late ? ` <small class="ph-late">вне конкурса</small>` : ""}</span>
+          ${p.late ? "" : `<button class="ph-vote ${voted ? "on" : ""}" data-ph-vote="${esc(p.id)}" ${p.mine ? "disabled title=\"Своё фото\"" : closed ? "disabled title=\"Голосование закрыто\"" : ""}
+            aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"}${p.votes == null ? "" : ` ${p.votes}`}</button>`}
         </figcaption>
       </figure>`;
     }).join("")}</div>` : `<p class="muted center">${A.empty}</p>`}`;
