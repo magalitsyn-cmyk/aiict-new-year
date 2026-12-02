@@ -2419,7 +2419,44 @@ function startSantaWalk() {
     <path d="M100 103 Q86 96 78 108 Q90 110 100 106 Q110 110 122 108 Q114 96 100 103Z" fill="#fff"/>
     <circle cx="100" cy="97" r="5" fill="#e89a82"/>
   </svg>`;
-  const greetings = ["С наступающим!", "Хорошего дня!", "Привет! 👋", "Скоро Новый год!", "Не скучайте!"];
+  const phrases = [
+    "Привет! 👋 Я просто мимо проходил", "Работаете? Молодцы! Я тоже… иду",
+    "Олени на парковке, я на минутку", "Кто тут хорошо себя вёл? 😏",
+    "Подарки ещё в пути. Как и я", "Не обращайте внимания, я в отпуске",
+    "Шуба тёплая, офис тёплый… жарко! 🥵", "Снегурочка, ау! Не видели её?",
+    "Ищу, где тут кофе наливают ☕", "Записываю, кто сколько работает 📝",
+    "Мандарины не трогать — посчитаны! 🍊", "Мой посох? Оставил в лифте…",
+    "Совещание через 5 минут? Я не успею", "Это не я съел печеньки 🍪",
+    "Тише, тише, я незаметный", "А Wi-Fi тут какой? Мне оленям написать",
+    "Список желаний проверен дважды ✅", "Борода настоящая, можно не дёргать",
+    "Ох уж эти дедлайны… у меня 31-го!", "Хо-хо-хо! Ой, это я вслух?",
+    "Иду на планёрку к эльфам", "Искусственный интеллект? А подарки он дарит?",
+    "Ваш код скомпилировался? Это мой подарок 🎁", "Не забудьте сохранить файл! 💾",
+    "Обновите календарь, там сюрприз 📅", "Сосулька на бороде — это стиль",
+    "Валенки скрипят? Это не валенки", "Мне бы ваши сроки… у меня одна ночь",
+    "Шёл мимо — решил помахать", "Кто-нибудь видел мои сани? Серебристые",
+    "Это проверка: все на месте? Отлично!", "Улыбнитесь! Вас снимает скрытая ёлка 🎄",
+    "Заряжаю новогоднее настроение 🔋", "Перерыв! Ой, это я себе", "Пишите письма! Я всё читаю 💌",
+    "Стараюсь не наследить снегом ❄️", "Ещё немного — и Новый год!", "Не спешите — праздник догонит",
+    "Ну что, кто в этом году был лучшим?", "Моя зарплата — в мандаринах",
+    "Иду считать снежинки. Одна, две…", "Тут где-то должен быть принтер для писем",
+    "Хорошо работаете — подарок толще!", "Тсс… это секретная новогодняя проверка",
+  ];
+  // Колода фраз: перемешана, идём по ней подряд, чтобы не повторяться (и между заходами на сайт)
+  let deck = [], pos = 0;
+  try { const st = JSON.parse(localStorage.getItem("dmPhrases") || "null"); if (st && st.d.length === phrases.length) ({ d: deck, p: pos } = st); } catch {}
+  function nextPhrase() {
+    if (!deck.length || pos >= deck.length) {
+      const last = deck[deck.length - 1];
+      deck = phrases.map((_, i) => i);
+      for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+      if (deck[0] === last) deck.push(deck.shift());
+      pos = 0;
+    }
+    const t = phrases[deck[pos++]];
+    try { localStorage.setItem("dmPhrases", JSON.stringify({ d: deck, p: pos })); } catch {}
+    return t;
+  }
   let busy = false;
 
   function walk() {
@@ -2430,7 +2467,11 @@ function startSantaWalk() {
     el.setAttribute("aria-hidden", "true");
     const ltr = Math.random() < 0.5;
     if (!ltr) el.classList.add("rtl");
-    el.innerHTML = `<div class="dm-bubble">${greetings[Math.floor(Math.random() * greetings.length)]}</div><div class="dm-body">${svg}</div>`;
+    el.innerHTML = `<div class="dm-bubble"></div><div class="dm-body">${svg}</div>`;
+    const bubble = el.querySelector(".dm-bubble");
+    bubble.textContent = nextPhrase();
+    // За один проход — несколько фраз: новая после каждого «затухания» облачка
+    bubble.addEventListener("animationiteration", () => { bubble.textContent = nextPhrase(); });
     document.body.appendChild(el);
     const w = el.offsetWidth || 110;
     const from = ltr ? -w - 20 : innerWidth + 20;
