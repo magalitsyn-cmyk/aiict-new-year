@@ -254,7 +254,7 @@ async function signOut(expired) {
   session = null;
   saveSession();
   stopChat();
-  plState = null; plCurrent = null;
+  plState = null; plCurrent = null; plSrc = ""; clearTimeout(plTimer); $("#playlistBody").innerHTML = "";
   $("#userChip").hidden = true;
   setAdminLinks(false);
   adminState = null;
@@ -902,44 +902,101 @@ async function saveDarts(inp) {
 /* ===== Новогодний плейлист (Яндекс Музыка) ===== */
 let plState = null;
 let plCurrent = null; // uid песни, открытой в плеере
+let plSrc = "";       // что сейчас загружено в плеер — чтобы не перезагружать его без нужды
+let plTimer = null;
+const plAlbums = new Map(); // track → album для старых записей без альбома (узнаём один раз)
 const ymEmbed = (s) => `https://music.yandex.ru/iframe/${s.album ? `album/${s.album}/` : ""}track/${s.track}`;
 
-async function loadPlaylist() {
+// Каркас раздела создаётся один раз. Плеер (iframe) живёт отдельно от формы и списка:
+// если перерисовывать его вместе со списком, браузер каждый раз заново грузит весь плеер Яндекс Музыки.
+function plSkeleton() {
   const body = $("#playlistBody");
-  if (!plState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
-  try { plState = await api("song.list"); renderPlaylist(); }
-  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
-}
-function renderPlaylist(msg = "", isErr = false, keep = null) {
-  const { songs, myCount = 0, limit = 30 } = plState;
-  if (plCurrent && !songs.some((s) => s.id === plCurrent)) plCurrent = null;
-  const idx = songs.findIndex((s) => s.id === plCurrent);
-  const cur = songs[idx];
-  const n = songs.length;
-  $("#playlistBody").innerHTML = `
-    <form class="panel song-form" id="songForm">
-      <b>Добавьте песню${myCount ? ` <span class="muted small">· вы добавили ${myCount} из ${limit}</span>` : ""}</b>
-      <label>Ссылка на песню в Яндекс Музыке
-        <input id="songUrl" type="url" inputmode="url" required placeholder="https://music.yandex.ru/album/…/track/…" value="${esc(keep?.url || "")}">
-      </label>
-      <label>Исполнитель и название <span class="muted small" id="songLookup">подставится по ссылке</span>
-        <input id="songTitle" maxlength="120" placeholder="Например, Frank Sinatra — Jingle Bells" value="${esc(keep?.title || "")}">
-      </label>
-      <div class="row"><button class="btn" id="songSave">🎶 Добавить в плейлист</button></div>
-      <p class="${isErr ? "error" : "ok"}" role="status">${esc(msg)}</p>
-    </form>
-
-    ${cur ? `<section class="panel player" aria-label="Плеер">
-      <p class="p-title">♫ ${idx + 1}. ${esc(cur.title)}</p>
-      <iframe src="${ymEmbed(cur)}" title="${esc(cur.title)}" allow="autoplay; encrypted-media"></iframe>
+  if (body.querySelector("#plPlayer")) return;
+  body.innerHTML = `
+    <div id="plForm"></div>
+    <section class="panel player" id="plPlayer" aria-label="Плеер" hidden>
+      <p class="p-title" id="plTitle"></p>
+      <div class="p-frame">
+        <iframe id="plFrame" title="Плеер Яндекс Музыки" allow="autoplay; encrypted-media; clipboard-write"></iframe>
+        <p class="p-wait" id="plWait" hidden></p>
+      </div>
       <div class="row">
-        <button class="btn secondary" id="plPrev" ${n < 2 ? "disabled" : ""}>⏮ Предыдущая</button>
-        <button class="btn secondary" id="plNext" ${n < 2 ? "disabled" : ""}>Следующая ⏭</button>
-        <a class="btn secondary" href="${esc(cur.url)}" target="_blank" rel="noopener">Открыть в Яндекс Музыке ↗</a>
+        <button class="btn secondary" id="plPrev">⏮ Предыдущая</button>
+        <button class="btn secondary" id="plNext">Следующая ⏭</button>
+        <a class="btn secondary" id="plOpen" target="_blank" rel="noopener">Открыть в Яндекс Музыке ↗</a>
       </div>
       <p class="muted small">Если плеер не загрузился или играет только отрывок, войдите в Яндекс в этом браузере или откройте песню в Яндекс Музыке.</p>
-    </section>` : ""}
+    </section>
+    <div id="plList"></div>`;
+  const step = (d) => {
+    const songs = plState?.songs || [], i = songs.findIndex((s) => s.id === plCurrent);
+    if (songs.length) plPlay(songs[(i + d + songs.length) % songs.length].id);
+  };
+  $("#plPrev").addEventListener("click", () => step(-1));
+  $("#plNext").addEventListener("click", () => step(1));
+  $("#plFrame").addEventListener("load", () => {
+    if (!plSrc) return; // about:blank при вставке в страницу
+    clearTimeout(plTimer);
+    $("#plWait").hidden = true;
+  });
+}
 
+async function loadPlaylist() {
+  plSkeleton();
+  // Заранее открываем соединение с Яндекс Музыкой — плеер стартует быстрее
+  if (!document.querySelector('link[href="https://music.yandex.ru"]')) {
+    for (const rel of ["preconnect", "dns-prefetch"]) {
+      const l = document.createElement("link"); l.rel = rel; l.href = "https://music.yandex.ru"; document.head.append(l);
+    }
+  }
+  if (!plState) $("#plList").innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { plState = await api("song.list"); renderPlaylist(); }
+  catch (e) { $("#plList").innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+
+function plPlay(id) {
+  plCurrent = id;
+  plRenderSongs();
+  plUpdatePlayer();
+  $("#plPlayer")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function plUpdatePlayer() {
+  const songs = plState.songs, n = songs.length;
+  if (plCurrent && !songs.some((s) => s.id === plCurrent)) plCurrent = null;
+  const idx = songs.findIndex((s) => s.id === plCurrent), cur = songs[idx];
+  const box = $("#plPlayer"), frame = $("#plFrame"), wait = $("#plWait");
+  if (!cur) {
+    box.hidden = true; clearTimeout(plTimer);
+    if (plSrc) { plSrc = ""; frame.src = "about:blank"; } // песню убрали — остановить звук
+    return;
+  }
+  box.hidden = false;
+  $("#plTitle").textContent = `♫ ${idx + 1}. ${cur.title}`;
+  $("#plOpen").href = cur.url;
+  $("#plPrev").disabled = $("#plNext").disabled = n < 2;
+
+  const song = { ...cur, album: cur.album || plAlbums.get(cur.track) || null };
+  if (ymEmbed(song) === plSrc) return; // эта песня уже в плеере
+  clearTimeout(plTimer);
+  wait.hidden = false;
+  wait.textContent = "Загружаем плеер Яндекс Музыки…";
+  // Без номера альбома встроенный плеер Яндекса песню часто не открывает — узнаём альбом по ссылке
+  if (!song.album && !plAlbums.has(cur.track)) {
+    plAlbums.set(cur.track, null);
+    try { const r = await api("song.lookup", { url: cur.url }); if (r.album) { plAlbums.set(cur.track, r.album); song.album = r.album; } } catch {}
+    if (plCurrent !== cur.id) return; // пока ждали, выбрали другую песню
+  }
+  plSrc = ymEmbed(song);
+  frame.src = plSrc;
+  plTimer = setTimeout(() => {
+    wait.innerHTML = `Плеер Яндекс Музыки отвечает медленно…<br><a href="${esc(cur.url)}" target="_blank" rel="noopener">Открыть песню в Яндекс Музыке ↗</a>`;
+  }, 8000);
+}
+
+function plRenderSongs() {
+  const songs = plState.songs, n = songs.length;
+  $("#plList").innerHTML = `
     <div class="list-head">
       <h2>В плейлисте ${n} ${plural(n, ["песня", "песни", "песен"])}</h2>
       ${n ? `<span class="row pl-tools"><button class="ghost" id="plExport">📤 В Яндекс Музыку</button><button class="ghost" id="plCopy">📋 Скопировать ссылки</button></span>` : ""}
@@ -966,16 +1023,13 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
         </div>
       </li>`).join("")}</ol>` : `<p class="muted center">Плейлист пока пуст. Добавьте первую песню!</p>`}`;
 
-  const play = (id) => { plCurrent = id; renderPlaylist(); $(".player")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
-  $$(".s-play").forEach((b) => b.addEventListener("click", () => play(b.dataset.id)));
-  $$(".s-del").forEach((b) => b.addEventListener("click", async () => {
+  $$("#plList .s-play").forEach((b) => b.addEventListener("click", () => plPlay(b.dataset.id)));
+  $$("#plList .s-del").forEach((b) => b.addEventListener("click", async () => {
     const s = songs.find((x) => x.id === b.dataset.id);
     if (!confirm(`Убрать из плейлиста «${s.title}»?`)) return;
     try { plState = await api("song.delete", { id: s.id }); renderPlaylist("Песня убрана"); }
     catch (x) { renderPlaylist(x.message, true); }
   }));
-  $("#plPrev")?.addEventListener("click", () => play(songs[(idx - 1 + n) % n].id));
-  $("#plNext")?.addEventListener("click", () => play(songs[(idx + 1) % n].id));
   // Экспорт для импорта в Яндекс Музыку: по строке «Исполнитель - Название» на песню
   $("#plExport")?.addEventListener("click", async () => {
     const text = songs.map((s) => s.title.replace(/\s+[—–]\s+/, " - ")).join("\n") + "\n";
@@ -993,6 +1047,26 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
     try { await navigator.clipboard.writeText(text); $("#plCopy").textContent = "✓ Скопировано"; }
     catch { prompt("Скопируйте список:", text); }
   });
+}
+
+function renderPlaylist(msg = "", isErr = false, keep = null) {
+  plSkeleton();
+  const { songs, myCount = 0, limit = 30 } = plState;
+  $("#plForm").innerHTML = `
+    <form class="panel song-form" id="songForm">
+      <b>Добавьте песню${myCount ? ` <span class="muted small">· вы добавили ${myCount} из ${limit}</span>` : ""}</b>
+      <label>Ссылка на песню в Яндекс Музыке
+        <input id="songUrl" type="url" inputmode="url" required placeholder="https://music.yandex.ru/album/…/track/…" value="${esc(keep?.url || "")}">
+      </label>
+      <label>Исполнитель и название <span class="muted small" id="songLookup">подставится по ссылке</span>
+        <input id="songTitle" maxlength="120" placeholder="Например, Frank Sinatra — Jingle Bells" value="${esc(keep?.title || "")}">
+      </label>
+      <div class="row"><button class="btn" id="songSave">🎶 Добавить в плейлист</button></div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${esc(msg)}</p>
+    </form>`;
+  plRenderSongs();
+  plUpdatePlayer();
+
   // Автоподстановка названия: после вставки или ввода ссылки спрашиваем сервер
   let autoTitle = null, lookupTimer = null, lookupSeq = 0;
   const lookup = async () => {
