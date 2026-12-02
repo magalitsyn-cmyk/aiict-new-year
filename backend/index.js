@@ -17,9 +17,9 @@ const RESULTS_AT = Date.UTC(D.YEAR, 11, D.VOTE_RESULTS_DAY) - MSK;
 const voteOpen = () => now().getTime() < RESULTS_AT;
 const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
 const lettersOpen = () => now().getTime() >= LETTERS_AT;
-// Викторина открыта с 00:00 по Москве в QUIZ_DAY до конца QUIZ_LAST_DAY
+// Викторина открыта в QUIZ_DAY с 00:00 до QUIZ_END_HOUR:00 по Москве (начатую можно доиграть)
 const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
-const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_LAST_DAY + 1) - MSK;
+const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_DAY, D.QUIZ_END_HOUR) - MSK;
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };

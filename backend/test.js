@@ -340,8 +340,9 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("quiz.answer", { token: maria, i: 10, choice: 0 }); assert.equal(r.status, 400);
   r = await call("quiz.get", { token: oleg }); assert.equal(r.status, "new"); assert.equal(r.board.length, 1);
   assert.ok(!r.board[0].me && !r.review, "чужой разбор не виден");
-  process.env.NOW_OVERRIDE = "2026-12-12T00:00:01+03:00";
-  r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 11 декабря не начать");
+  process.env.NOW_OVERRIDE = "2026-12-09T16:00:01+03:00";
+  r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:00 не начать");
+  r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
 
   // День оглашения
   process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
