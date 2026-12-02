@@ -347,7 +347,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     r = await call("photo.list", { token: maria, album: "flakes" });
     assert.deepEqual(r.photos.map((p) => p.id), [f1]); assert.equal(r.photos[0].name, null, "автор снежинки скрыт");
     r = await call("photo.list", { token: oleg, album: "flakes" }); assert.ok(r.photos[0].name, "свою снежинку автор видит подписанной");
-    r = await call("photo.list", { token: admin, album: "flakes" }); assert.ok(r.photos[0].name, "администратор видит автора");
+    r = await call("photo.list", { token: admin, album: "flakes" }); assert.equal(r.photos[0].name, null, "до итогов автора не видит даже администратор");
     r = await call("photo.vote", { token: oleg, id: f1, album: "flakes" }); assert.equal(r.status, 400, "за свою нельзя");
     r = await call("photo.vote", { token: maria, id: f1, album: "flakes" }); assert.equal(r.my, f1);
     assert.equal(r.photos[0].votes, null, "до 16:30 число голосов скрыто"); assert.equal(r.hidden, true); assert.equal(r.voters, null, "и общее число голосов тоже");

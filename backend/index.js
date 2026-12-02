@@ -739,7 +739,7 @@ const PHOTOS_PER_USER = 30;
 const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
 // Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
 // Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
-// «Снежинки» (7 декабря): по одной снежинке на человека, голосование анонимное — авторов видит только администратор.
+// «Снежинки» (7 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
 const ALBUMS = { photos: "photovote", trees: "treevote", flakes: "flakevote" };
 const ALBUM_LIMIT = { flakes: 1 };
 const ANON_ALBUMS = new Set(["flakes"]);
@@ -808,7 +808,7 @@ async function photoList(u, { album } = {}) {
   // Пока голоса скрыты, порядок не должен их выдавать: сортируем только по времени
   const hidden = hiddenVotes(album);
   const list = ready.map((p) => ({
-    id: p.sk, url: photoStorage.publicUrl(p.key), name: anon && !admin && p.uid !== u.sk ? null : p.name, at: p.at,
+    id: p.sk, url: photoStorage.publicUrl(p.key), name: anon && p.uid !== u.sk ? null : p.name, at: p.at,
     votes: hidden && !admin ? null : counts[p.sk] || 0,
     mine: p.uid === u.sk, canDelete: admin || (p.uid === u.sk && !closed),
   })).sort((a, b) => (hidden ? 0 : b.votes - a.votes) || b.at - a.at);
