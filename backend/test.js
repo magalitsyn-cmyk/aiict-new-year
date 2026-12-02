@@ -290,6 +290,17 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: ivan }); assert.equal(r.my, null, "голос за удалённое фото не считается");
   assert.equal(r.photos[0].votes, 1);
 
+  // Альбом «Ёлки»: отдельный список и отдельное голосование
+  const tr1 = (await call("photo.upload", { token: maria, type: "image/jpeg", album: "trees" })).id;
+  globalThis.__devPhotos.set(`photos/${tr1}.jpg`, {});
+  r = await call("photo.add", { token: maria, id: tr1 });
+  assert.equal(r.album, "trees"); assert.deepEqual(r.photos.map((p) => p.id), [tr1], "в альбоме ёлок только ёлки");
+  r = await call("photo.list", { token: ivan }); assert.ok(!r.photos.some((p) => p.id === tr1), "ёлка не попала в общий альбом");
+  r = await call("photo.vote", { token: oleg, id: tr1 }); assert.equal(r.status, 404, "голос за ёлку только в её альбоме");
+  r = await call("photo.vote", { token: oleg, id: tr1, album: "trees" }); assert.equal(r.my, tr1);
+  r = await call("photo.list", { token: oleg }); assert.equal(r.my, ph1, "голос в общем альбоме не сбросился");
+  r = await call("photo.delete", { token: maria, id: tr1 }); assert.equal(r.album, "trees"); assert.equal(r.photos.length, 0);
+
   // «Угадай, кто это»: до 8 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
   {
     const devPut = (url) => globalThis.__devPhotos.set(decodeURIComponent(url.slice("/dev-photos/".length)), {});

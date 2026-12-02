@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +272,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "kids", "quiz", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -281,10 +281,12 @@ function showView(v) {
   if (v !== "quiz") stopQuizTimer();
   currentView = v;
   VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
-  $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
+  // В нижнем меню нет «Ёлок» — на их странице подсвечивается «Фото»
+  $$("[data-view]").forEach((a) => a.classList.toggle("active",
+    a.dataset.view === v || (v === "trees" && a.dataset.view === "photos" && !!a.closest(".tabbar"))));
   document.body.dataset.view = v;
   if (v === "playlist") loadPlaylist();
-  if (v === "photos") loadPhotos();
+  if (v === "photos" || v === "trees") loadPhotos(v);
   if (v === "kids") loadKids();
   if (v === "quiz") loadQuiz();
   if (v === "vote") loadVote();
@@ -391,9 +393,11 @@ function renderTiles() {
     const n = plState.songs.length, my = plState.myCount || 0;
     set("#tPlaylist", `${n} ${plural(n, ["песня", "песни", "песен"])}${my ? ` · ваших ${my}` : " · добавьте свою"}`, !my);
   }
-  if (phState) {
-    const n = phState.photos.length;
-    set("#tPhotos", n ? `${n} фото · ${phState.my ? "ваш голос ✓" : "проголосуйте ♡"}` : "Альбом пока пуст", !!n && !phState.my);
+  for (const [album, id] of [["photos", "#tPhotos"], ["trees", "#tTrees"]]) {
+    const st = albums[album].state;
+    if (!st) continue;
+    const n = st.photos.length;
+    set(id, n ? `${n} фото · ${st.my ? "ваш голос ✓" : "проголосуйте ♡"}` : "Альбом пока пуст", !!n && !st.my);
   }
   if (kidsState) {
     const k = kidsState;
@@ -420,11 +424,13 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, vo, ma, qz, ki] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list")]);
+  const [pl, ph, tr, vo, ma, qz, ki] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list")]);
   if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
   if (pl.status === "fulfilled") plState = pl.value;
-  if (ph.status === "fulfilled") phState = ph.value;
+  if (ph.status === "fulfilled") albums.photos.state = ph.value;
+  if (tr.status === "fulfilled") albums.trees.state = tr.value;
   if (vo.status === "fulfilled") voteState = vo.value;
   if (ma.status === "fulfilled") mailState = ma.value;
   renderTiles();
@@ -801,30 +807,35 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
   });
 }
 
-/* ===== Фотоальбом и голосование ===== */
-let phState = null;
-let phBusy = false;
+/* ===== Фотоальбомы и голосование ===== */
+// photos — «День фотографий», trees — «Ёлка из подручного»; у каждого альбома своё голосование
+const albums = {
+  photos: { state: null, busy: false, upload: "⬆️ Загрузить готовые фото", empty: "Альбом пока пуст — загрузите первое фото!" },
+  trees: { state: null, busy: false, upload: "⬆️ Загрузить фото ёлки", empty: "Ёлок пока нет — загрузите первую!" },
+};
 const MAX_SIDE = 2560;
 
-async function loadPhotos() {
-  const body = $("#photosBody");
-  if (!phState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
-  try { phState = await api("photo.list"); renderPhotos(); }
+async function loadPhotos(album) {
+  const body = $(`#${album}Body`);
+  if (!albums[album].state) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { albums[album].state = await api("photo.list", { album }); renderPhotos(album); }
   catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
 }
 
-function renderPhotos(msg = "", isErr = false) {
-  const { photos, my, voters } = phState;
+function renderPhotos(album, msg = "", isErr = false) {
+  const A = albums[album];
+  const { photos, my, voters } = A.state;
   const n = photos.length;
   const top = Math.max(0, ...photos.map((p) => p.votes));
   const mineCount = photos.filter((p) => p.mine).length;
-  $("#photosBody").innerHTML = `
+  const body = $(`#${album}Body`);
+  body.innerHTML = `
     <section class="panel upload-panel">
-      <label class="btn upload ${phBusy ? "busy" : ""}">${phBusy ? "⏳ Загрузка…" : "⬆️ Загрузить готовые фото"}
-        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple id="photoInput" hidden ${phBusy ? "disabled" : ""}>
+      <label class="btn upload ${A.busy ? "busy" : ""}">${A.busy ? "⏳ Загрузка…" : A.upload}
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple data-ph-input hidden ${A.busy ? "disabled" : ""}>
       </label>
       <p class="muted small">${mineCount ? `Вы загрузили ${mineCount} ${plural(mineCount, ["фото", "фото", "фото"])}. ` : ""}Можно выбрать сразу несколько снимков.</p>
-      <p class="${isErr ? "error" : "ok"}" role="status" id="photoStatus">${msg}</p>
+      <p class="${isErr ? "error" : "ok"}" role="status" data-ph-status>${msg}</p>
     </section>
 
     <div class="list-head">
@@ -844,23 +855,23 @@ function renderPhotos(msg = "", isErr = false) {
             aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"} ${p.votes}</button>
         </figcaption>
       </figure>`;
-    }).join("")}</div>` : `<p class="muted center">Альбом пока пуст — загрузите первое фото!</p>`}`;
+    }).join("")}</div>` : `<p class="muted center">${A.empty}</p>`}`;
 
-  $("#photoInput").addEventListener("change", (e) => {
+  body.querySelector("[data-ph-input]").addEventListener("change", (e) => {
     const files = [...e.target.files];
     e.target.value = "";
-    if (files.length) uploadPhotos(files);
+    if (files.length) uploadPhotos(album, files);
   });
-  $$("[data-ph-vote]").forEach((b) => b.addEventListener("click", async () => {
+  body.querySelectorAll("[data-ph-vote]").forEach((b) => b.addEventListener("click", async () => {
     const id = b.dataset.phVote;
     b.disabled = true;
-    try { phState = await api("photo.vote", { id: id === phState.my ? null : id }); renderPhotos(phState.my ? "♥ Голос учтён" : "Голос убран"); }
-    catch (x) { renderPhotos(x.message, true); }
+    try { A.state = await api("photo.vote", { album, id: id === A.state.my ? null : id }); renderPhotos(album, A.state.my ? "♥ Голос учтён" : "Голос убран"); }
+    catch (x) { renderPhotos(album, x.message, true); }
   }));
-  $$("[data-ph-del]").forEach((b) => b.addEventListener("click", async () => {
+  body.querySelectorAll("[data-ph-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("Удалить это фото из альбома?")) return;
-    try { phState = await api("photo.delete", { id: b.dataset.phDel }); renderPhotos("Фото удалено"); }
-    catch (x) { renderPhotos(x.message, true); }
+    try { A.state = await api("photo.delete", { id: b.dataset.phDel }); renderPhotos(album, "Фото удалено"); }
+    catch (x) { renderPhotos(album, x.message, true); }
   }));
 }
 
@@ -882,31 +893,32 @@ async function prepareImage(file) {
   return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("не удалось обработать"))), "image/jpeg", 0.9));
 }
 
-async function uploadPhotos(files) {
-  phBusy = true;
-  renderPhotos();
+async function uploadPhotos(album, files) {
+  const A = albums[album];
+  A.busy = true;
+  renderPhotos(album);
   let done = 0;
   const errors = [];
   for (const [i, file] of files.entries()) {
-    $("#photoStatus").textContent = `Загружаю ${i + 1} из ${files.length}…`;
+    $(`#${album}Body [data-ph-status]`).textContent = `Загружаю ${i + 1} из ${files.length}…`;
     try {
       const blob = await prepareImage(file);
       const type = blob.type || "image/jpeg";
-      const { id, url } = await api("photo.upload", { type });
+      const { id, url } = await api("photo.upload", { type, album });
       let res;
       try { res = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": type } }); }
       catch { throw new Error("нет связи с хранилищем"); }
       if (!res.ok) throw new Error(`хранилище ответило ${res.status}`);
-      phState = await api("photo.add", { id });
+      A.state = await api("photo.add", { id });
       done++;
     } catch (e) {
       errors.push(`${file.name}: ${e.message}`);
       if (e.status === 429) break;
     }
   }
-  phBusy = false;
-  if (!errors.length) renderPhotos(`✓ Загружено: ${done} ${plural(done, ["фото", "фото", "фото"])}`);
-  else renderPhotos(`Загружено ${done} из ${files.length}. Не получилось — ${errors.join("; ")}`, true);
+  A.busy = false;
+  if (!errors.length) renderPhotos(album, `✓ Загружено: ${done} ${plural(done, ["фото", "фото", "фото"])}`);
+  else renderPhotos(album, `Загружено ${done} из ${files.length}. Не получилось — ${errors.join("; ")}`, true);
 }
 
 /* ===== «Угадай, кто это»: детские фото ===== */

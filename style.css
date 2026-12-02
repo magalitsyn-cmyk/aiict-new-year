@@ -139,6 +139,7 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .s-actions { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
 .s-actions .btn { flex: 1 1 auto; padding: 10px 12px; text-align: center; text-decoration: none; font-size: .92rem; }
 .s-actions .btn.more { flex: 0 0 auto; width: 46px; }
+.s-actions a.btn { flex-basis: 100%; }
 
 /* Плитки разделов */
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -161,6 +162,8 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-kids { background: linear-gradient(150deg, rgba(255, 150, 200, .14), var(--card) 70%); }
 .t-quiz { background: linear-gradient(150deg, rgba(160, 120, 255, .15), var(--card) 70%); }
 .t-chat { background: linear-gradient(150deg, rgba(90, 209, 154, .13), var(--card) 70%); }
+.t-trees { background: linear-gradient(150deg, rgba(60, 170, 80, .2), var(--card) 70%); }
+.t-progress { grid-column: 1 / -1; }
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }
@@ -231,7 +234,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .slide.active { opacity: 1; }
   .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
-  .t-progress { grid-column: span 2; }
+  .t-progress { grid-column: auto; } /* 8 разделов + прогресс = ровно 3 × 3 */
 }
 
 /* ===== Разделы, вход, голосование, ящик, чат ===== */
