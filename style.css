@@ -164,7 +164,7 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }
-.t-progress, .no-api .t-progress { grid-column: 1 / -1; }
+.no-api .t-progress { grid-column: 1 / -1; }
 
 /* Карточка дня */
 .sheet {
@@ -231,6 +231,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .slide.active { opacity: 1; }
   .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
+  .t-progress { grid-column: span 2; }
 }
 
 /* ===== Разделы, вход, голосование, ящик, чат ===== */
