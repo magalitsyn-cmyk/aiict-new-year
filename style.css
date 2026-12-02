@@ -520,6 +520,7 @@ select option { background: var(--bg-2); color: var(--fg); }
 .m-actions button { border: 0; background: none; width: 32px; height: 32px; border-radius: 50%; font-size: 1.1rem; line-height: 1; }
 .m-actions button:hover { background: var(--card-hover); transform: scale(1.15); }
 .ma-reply { color: var(--accent); font-weight: 700; }
+.ma-del { filter: grayscale(.3); }
 .msg.m-first .m-actions { bottom: auto; top: calc(100% - 6px); }
 .chat-reply { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; border-top: 1px solid var(--line); background: rgba(11, 16, 38, .5); }
 .chat-reply + .chat-form { border-top: 0; }

@@ -1678,7 +1678,8 @@ async function fetchChat() {
     const known = new Set(chatMsgs.map((m) => m.id));
     const fresh = r.messages.filter((m) => !known.has(m.id));
     let changed = false;
-    for (const [id, x] of Object.entries(r.reactions || {})) changed = applyReactions(id, x.v, x.list) || changed;
+    for (const [id, x] of Object.entries(r.reactions || {}))
+      changed = (x.deleted ? removeMsg(id) : applyReactions(id, x.v, x.list)) || changed;
     if (fresh.length) {
       chatMsgs.push(...fresh);
       chatMsgs = chatMsgs.slice(-300);
@@ -1697,6 +1698,13 @@ function applyReactions(id, v, list) {
   m.rv = v;
   m.reactions = list;
   return true;
+}
+function removeMsg(id) {
+  const n = chatMsgs.length;
+  chatMsgs = chatMsgs.filter((m) => m.id !== id);
+  if (chatActive === id) chatActive = null;
+  if (chatReply?.id === id) setReply(null);
+  return chatMsgs.length !== n;
 }
 const rxNames = (r) => r.names.length > 5 ? r.names.slice(0, 5).join(", ") + ` и ещё ${r.names.length - 5}` : r.names.join(", ");
 function renderChat() {
@@ -1718,6 +1726,7 @@ function renderChat() {
         ${REACTIONS.map((e) => `<button type="button" class="ma-e" data-e="${e}" aria-label="Реакция ${e}">${e}</button>`).join("")}
         <button type="button" class="ma-more" aria-label="Другие смайлики" title="Другие смайлики">＋</button>
         <button type="button" class="ma-reply" aria-label="Ответить" title="Ответить">↩</button>
+        ${me || session.user.admin ? `<button type="button" class="ma-del" aria-label="Удалить" title="Удалить">🗑</button>` : ""}
       </div>
       ${me ? "" : `<div class="m-name">${esc(m.name)}</div>`}
       ${reply}<div class="m-text">${esc(m.text)}</div>${rx}<div class="m-time">${fmtTime(m.ts)}</div></div>`;
@@ -1786,6 +1795,15 @@ async function react(id, emoji) {
     if (applyReactions(r.id, r.rv, r.reactions)) renderChat();
   } catch (x) { alert(x.message); }
 }
+async function deleteMsg(id) {
+  const m = chatMsgs.find((x) => x.id === id);
+  if (!m || !confirm(`Удалить сообщение?\n\n«${m.text.length > 80 ? m.text.slice(0, 79) + "…" : m.text}»`)) return;
+  try {
+    await api("chat.delete", { id });
+    removeMsg(id);
+    renderChat();
+  } catch (x) { alert(x.message); }
+}
 $("#chatList").addEventListener("click", (e) => {
   const msgEl = e.target.closest(".msg");
   const id = msgEl?.dataset.id;
@@ -1802,6 +1820,7 @@ $("#chatList").addEventListener("click", (e) => {
   if (btn) return react(id, btn.dataset.e);
   if (e.target.closest(".ma-more")) { setActive(null); return openEmoji(id); }
   if (e.target.closest(".ma-reply")) { setActive(null); return setReply(chatMsgs.find((m) => m.id === id)); }
+  if (e.target.closest(".ma-del")) { setActive(null); return deleteMsg(id); }
   // Нажатие на сообщение открывает панель реакций и ответа (на телефоне; на компьютере она видна при наведении)
   if (msgEl && !getSelection().toString()) setActive(chatActive === id ? null : id);
   else setActive(null);
