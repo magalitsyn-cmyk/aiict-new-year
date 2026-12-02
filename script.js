@@ -1434,6 +1434,7 @@ function renderBoard(msg = "", isErr = false) {
   const canAdd = !r.revealed && (editing || r.mine < r.max);
   const color = editing?.color || $("input[name=stColor]:checked")?.value || "yellow";
   const n = r.stickers.length;
+  const clapsOut = Number.isFinite(r.clapMax) && (r.clapsUsed || 0) >= r.clapMax;
   const form = canAdd ? `
     <form class="panel sticker-form narrow-panel" id="stickerForm">
       <label for="stickerText"><b>${editing ? "✏️ Правим стикер" : "Чем я горжусь в 2026 году"}</b></label>
@@ -1457,8 +1458,8 @@ function renderBoard(msg = "", isErr = false) {
       : `Вы приклеили ${r.max} стикеров — это максимум. Чтобы добавить новый, измените или снимите один из своих.`}</p>
       ${msg ? `<p class="${isErr ? "error" : "ok"} center" role="status">${msg}</p>` : ""}</section>`;
   const board = n ? `
-    <p class="muted center board-stat">На доске ${n} ${plural(n, ["стикер", "стикера", "стикеров"])} от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}${r.revealed ? ""
-      : ` · ваши хлопки: ${r.clapsUsed} из ${r.clapMax}`}</p>
+    <p class="muted center board-stat">На доске ${n} ${plural(n, ["стикер", "стикера", "стикеров"])} от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}${r.revealed || !Number.isFinite(r.clapMax) ? ""
+      : ` · ваши хлопки: ${r.clapsUsed || 0} из ${r.clapMax}`}</p>
     <div class="board" id="board">${r.stickers.map((s) => `
       <article class="sticker st-${esc(s.color)} ${s.mine ? "mine" : ""} ${s.winner ? "winner" : ""}" style="--tilt:${stickerTilt(s.id)}deg">
         ${s.winner ? `<span class="st-cup" title="${r.revealed ? "Победитель доски" : "Больше всех хлопков"}">🏆</span>` : ""}
@@ -1468,9 +1469,9 @@ function renderBoard(msg = "", isErr = false) {
           <span class="st-acts">
             ${s.mine && !r.revealed ? `<button type="button" data-st-edit="${esc(s.id)}" aria-label="Изменить" title="Изменить">✏️</button>` : ""}
             ${s.canDelete ? `<button type="button" data-st-del="${esc(s.id)}" aria-label="Снять стикер" title="Снять стикер">✕</button>` : ""}
-            <button type="button" class="clap ${s.clapped ? "on" : ""}" ${s.mine || r.revealed || (!s.clapped && r.clapsUsed >= r.clapMax) ? "disabled" : `data-st-clap="${esc(s.id)}"`}
+            <button type="button" class="clap ${s.clapped ? "on" : ""}" ${s.mine || r.revealed || (!s.clapped && clapsOut) ? "disabled" : `data-st-clap="${esc(s.id)}"`}
               aria-pressed="${s.clapped}" title="${s.mine ? "Своему стикеру хлопать нельзя" : s.clapped ? "Снять хлопок"
-                : r.clapsUsed >= r.clapMax ? `Все ${r.clapMax} хлопка отданы — снимите один, чтобы похлопать здесь` : "Похлопать"}">👏 <b>${s.claps || ""}</b></button>
+                : clapsOut ? `Все ${r.clapMax} хлопка отданы — снимите один, чтобы похлопать здесь` : "Похлопать"}">👏 <b>${s.claps || ""}</b></button>
           </span>
         </div>
       </article>`).join("")}</div>`
