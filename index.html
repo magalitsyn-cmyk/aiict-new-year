@@ -37,6 +37,7 @@
       <a href="#board" data-view="board" data-api>🏆 Доска</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#oscar" data-view="oscar" data-api>🏅 Оскар</a>
+      <a href="#darts" data-view="darts" data-api>🎯 Дартс</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#kompl" data-view="kompl" data-api>💌 Комплименты</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
@@ -87,6 +88,7 @@
         <a class="tile t-board" href="#board" data-api><span class="t-ico">🏆</span><b>Доска итогов</b><small id="tBoard">Чем я горжусь в 2026 году</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
         <a class="tile t-oscar" href="#oscar" data-api><span class="t-ico">🏅</span><b>«Оскар отдела»</b><small id="tOscar">Шуточные номинации</small></a>
+        <a class="tile t-darts" href="#darts" data-api><span class="t-ico">🎯</span><b>Турнир по дартсу</b><small id="tDarts">20 бросков · реальный приз</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
         <a class="tile t-kompl" href="#kompl" data-api><span class="t-ico">💌</span><b>Комплименты</b><small id="tKompl">Комплимент по жребию</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
@@ -210,6 +212,19 @@
         <p class="muted" id="oscarInfo"></p>
       </section>
       <div id="oscarBody"></div>
+    </div>
+  </div>
+
+  <!-- Турнир по дартсу -->
+  <div class="view" id="view-darts" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><span class="oscar-art" aria-hidden="true">🎯</span></div>
+        <h2 class="view-title">Турнир по дартсу</h2>
+        <ul class="rules" id="dartsRules"></ul>
+        <p class="muted" id="dartsInfo"></p>
+      </section>
+      <div id="dartsBody"></div>
     </div>
   </div>
 

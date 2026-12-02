@@ -18,6 +18,10 @@
   // «Оскар отдела»: голосование открывается в 00:00 OSCAR_DAY, итоги — в 00:00 OSCAR_RESULTS_DAY по Москве (вручаем на финале)
   const OSCAR_DAY = 21;
   const OSCAR_RESULTS_DAY = 29;
+  // Турнир по дартсу: у каждого DARTS_THROWS бросков, побеждает набравший больше очков. Результаты заносит администратор
+  const DARTS_DAY = 18;
+  const DARTS_THROWS = 20;
+  const DARTS_MAX = DARTS_THROWS * 60; // больше 60 очков за бросок не бывает (утроение «двадцатки»)
   // Шуточные номинации. id не менять после начала голосования: по ним хранятся голоса
   const OSCAR_NOMS = [
     { id: "meetings", emoji: "🛡️", title: "Самый стойкий к совещаниям", text: "Пережил(а) больше всех созвонов и ни разу не уснул(а). По крайней мере, с открытыми глазами." },
@@ -84,8 +88,8 @@
     { d: 17, w: 2, emoji: "🍵", title: "Чайная дегустация",
       text: "Каждый приносит необычный чай, выбираем «чай года».",
       prep: "Пачка необычного чая" },
-    { d: 18, w: 2, emoji: "🎯", title: "Турнир по дартсу",
-      text: "Новогодний турнир по дартсу: по три броска за подход, играем на выбывание до финала. Победитель получает титул «Снайпер года».",
+    { d: 18, w: 2, emoji: "🎯", link: "darts", title: "Турнир по дартсу",
+      text: "У каждого участника 20 бросков, очки за все броски складываются. Побеждает тот, кто наберёт больше всех. Победителя ждёт настоящий приз! Таблица участников и результаты — в приложении, во вкладке «Дартс».",
       prep: "Меткий глаз и твёрдую руку" },
 
     { d: 21, w: 3, emoji: "🏅", link: "oscar", title: "Номинации «Оскар отдела»",
@@ -123,7 +127,7 @@
   ];
 
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
-    OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS };
+    OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX };
   if (typeof module !== "undefined" && module.exports) module.exports = data;
   else root.AIICT = data;
 })(typeof self !== "undefined" ? self : this);

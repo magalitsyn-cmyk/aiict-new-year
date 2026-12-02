@@ -1,7 +1,7 @@
 "use strict";
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
-  OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS } = window.AIICT;
+  OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -43,7 +43,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", board: "🏆 Приклеить стикер" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -273,7 +273,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "oscar", "mail", "kompl", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "oscar", "darts", "mail", "kompl", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -293,6 +293,7 @@ function showView(v) {
   if (v === "board") loadBoard();
   if (v === "vote") loadVote();
   if (v === "oscar") loadOscar();
+  if (v === "darts") loadDarts();
   if (v === "mail") loadMail();
   if (v === "kompl") loadKompl();
   if (v === "chat") openChat();
@@ -425,6 +426,11 @@ function renderTiles() {
     set("#tOscar", o.state === "soon" ? `Голосование с ${OSCAR_DAY} декабря` : o.state === "closed" ? "🏆 Вскройте конверты"
       : n ? `Голоса: ${n} из ${all}${n < all ? " · доголосуйте" : " ✓"}` : `${all} шуточных номинаций · голосуйте`, o.state === "open" && n < all);
   }
+  if (dartsState) {
+    const d = dartsState, me = d.rows.find((r) => r.me), lead = d.rows[0];
+    set("#tDarts", me?.score != null ? `Ваш результат: ${me.score} · ${me.place} место`
+      : lead?.score != null ? `Лидер: ${lead.name} · ${lead.score}` : `${DARTS_DAY} декабря · ${DARTS_THROWS} бросков · реальный приз`);
+  }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
@@ -444,10 +450,11 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get")]);
   if (ko.status === "fulfilled") komplState = ko.value;
   if (os.status === "fulfilled") oscarState = os.value;
+  if (da.status === "fulfilled") dartsState = da.value;
   if (bo.status === "fulfilled") boardState = bo.value;
   if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
@@ -813,6 +820,63 @@ async function saveOscar() {
   try { oscarState = await api("oscar.set", { picks }); renderOscar("✓ Голос сохранён"); }
   catch (e) { renderOscar(e.message, true); }
   finally { oscarBusy = false; window.scrollTo(0, y); }
+}
+
+/* ===== Турнир по дартсу ===== */
+// В таблице — все зарегистрированные участники. Очки видят все, заносит только администратор
+let dartsState = null;
+let dartsMsg = { text: "", err: false };
+async function loadDarts() {
+  const body = $("#dartsBody");
+  if (!dartsState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { dartsState = await api("darts.get"); renderDarts(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function renderDarts() {
+  const d = dartsState, body = $("#dartsBody");
+  $("#dartsRules").innerHTML = `<li>Турнир — <b>${DARTS_DAY} декабря</b>. У каждого участника <b>${DARTS_THROWS} бросков</b>, очки за все броски складываются.</li>
+    <li>Побеждает тот, кто наберёт больше всех очков. Победителя ждёт <b>реальный приз</b> 🎁</li>
+    <li>Результаты заносит администратор — они сразу появляются в таблице.</li>`;
+  const total = d.rows.length;
+  $("#dartsInfo").textContent = `В таблице ${total} ${plural(total, ["участник", "участника", "участников"])} — все, кто зарегистрирован в приложении. Сыграли: ${d.played}.`;
+  const lead = d.rows.filter((r) => r.place === 1);
+  const cell = (r) => d.canEdit
+    ? `<input class="darts-in" type="number" inputmode="numeric" min="0" max="${DARTS_MAX}" step="1" data-id="${esc(r.id)}"
+        value="${r.score ?? ""}" placeholder="—" aria-label="Очки: ${esc(r.name)}">`
+    : `<b>${r.score ?? "—"}</b>`;
+  body.innerHTML = `
+    ${lead.length ? `<section class="panel darts-lead"><span aria-hidden="true">🏆</span>
+      <div><p class="muted small">${d.played === total ? "Победитель" : "Лидер турнира"}</p>
+      <p class="osc-name">${lead.map((r) => esc(r.name)).join(", ")} · ${lead[0].score}</p></div></section>` : ""}
+    <section class="panel">
+      ${d.canEdit ? `<p class="muted small">🛠️ Вы администратор: впишите сумму очков (0–${DARTS_MAX}) и нажмите Enter или перейдите к следующему полю — результат сохранится. Чтобы стереть результат, очистите поле.</p>` : ""}
+      <p class="darts-st ${dartsMsg.err ? "error" : "ok"}" role="status">${esc(dartsMsg.text)}</p>
+      <table class="darts">
+        <thead><tr><th>Место</th><th>Участник</th><th>Очки</th></tr></thead>
+        <tbody>${d.rows.map((r) => `<tr class="${r.place === 1 ? "win" : ""} ${r.me ? "me" : ""}">
+          <td>${r.place ? (["🥇", "🥈", "🥉"][r.place - 1] || r.place) : "—"}</td>
+          <td>${esc(r.name)}${r.me ? ` <span class="tag">вы</span>` : ""}${r.joined ? ` <span class="tag info" title="Отметил(а) «Буду участвовать»">записан(а)</span>` : ""}</td>
+          <td>${cell(r)}</td></tr>`).join("")}</tbody>
+      </table>
+    </section>`;
+  dartsMsg = { text: "", err: false };
+  body.querySelectorAll(".darts-in").forEach((inp) => {
+    inp.addEventListener("change", () => saveDarts(inp));
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } });
+  });
+}
+async function saveDarts(inp) {
+  const v = inp.value.trim(), id = inp.dataset.id;
+  const row = dartsState.rows.find((r) => r.id === id);
+  if ((row?.score ?? "") === (v === "" ? "" : Number(v))) return;
+  inp.disabled = true;
+  const y = window.scrollY;
+  try {
+    dartsState = await api("darts.set", { id, score: v === "" ? null : Number(v) });
+    dartsMsg = { text: `✓ ${row?.name || "Результат"}: ${v === "" ? "результат стёрт" : `${v} ${plural(Number(v), ["очко", "очка", "очков"])}`}`, err: false };
+  } catch (e) { dartsMsg = { text: e.message, err: true }; }
+  renderDarts(); renderTiles();
+  window.scrollTo(0, y);
 }
 
 /* ===== Новогодний плейлист (Яндекс Музыка) ===== */
