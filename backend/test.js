@@ -258,6 +258,40 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
+  // Доска итогов: стикеры, анонимность, хлопки, лимит и модерация
+  r = await call("board.list", { token: ivan }); assert.equal(r.stickers.length, 0); assert.equal(r.max, 5);
+  r = await call("board.add", { token: ivan, text: " " }); assert.equal(r.status, 400, "пустой стикер");
+  r = await call("board.add", { token: ivan, text: "x".repeat(301) }); assert.equal(r.status, 400, "слишком длинный");
+  r = await call("board.add", { token: ivan, text: "Запустили сервис распознавания", color: "green" });
+  assert.equal(r.stickers[0].from, "Иванов Иван"); assert.equal(r.stickers[0].color, "green"); assert.equal(r.mine, 1);
+  r = await call("board.add", { token: maria, text: "Тайно выучила японский", anon: true, color: "hacker" });
+  const anonSt = r.stickers.find((s) => s.text.includes("японский"));
+  assert.equal(anonSt.from, null); assert.equal(anonSt.color, "yellow"); assert.equal(r.authors, 2);
+  r = await call("board.list", { token: oleg });
+  assert.ok(!JSON.stringify(r).match(/Петрова|петрова|Мария|uid|"at"/), "анонимный стикер не выдаёт автора");
+  assert.ok(r.stickers.every((s) => !s.mine && !s.canDelete));
+  r = await call("board.clap", { token: oleg, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1);
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).clapped, true);
+  r = await call("board.clap", { token: ivan, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 2);
+  r = await call("board.clap", { token: oleg, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1, "повторный хлопок снимает");
+  r = await call("board.clap", { token: maria, id: anonSt.id }); assert.equal(r.status, 400, "себе не хлопают");
+  r = await call("board.edit", { token: oleg, id: anonSt.id, text: "Взлом" }); assert.equal(r.status, 403, "чужой не изменить");
+  r = await call("board.delete", { token: oleg, id: anonSt.id }); assert.equal(r.status, 403, "чужой не снять");
+  r = await call("board.edit", { token: maria, id: anonSt.id, text: "Выучила японский", anon: false, color: "pink" });
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).from, "Петрова Мария", "подпись можно включить");
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1, "хлопки сохраняются при правке");
+  for (let i = 0; i < 4; i++) r = await call("board.add", { token: ivan, text: `Успех ${i}` });
+  assert.equal(r.mine, 5);
+  r = await call("board.add", { token: ivan, text: "Шестой" }); assert.equal(r.status, 400, "не больше 5");
+  r = await ac("board.list", { token: admin }); assert.ok(r.stickers.every((s) => s.canDelete), "админ может снять любой");
+  r = await ac("board.delete", { token: admin, id: anonSt.id }); assert.ok(!r.stickers.some((s) => s.id === anonSt.id));
+  const ivSt = (await call("board.list", { token: ivan })).stickers.find((s) => s.text === "Успех 0");
+  r = await call("board.delete", { token: ivan, id: ivSt.id }); assert.equal(r.mine, 4);
+  const tmp2 = (await ac("register", { last: "Стикерный", first: "Тест", pin: "919191" })).token;
+  await call("board.add", { token: tmp2, text: "Уйду со стикером" });
+  await ac("admin.delete", { token: admin, id: "стикерный|тест" });
+  r = await call("board.list", { token: ivan }); assert.ok(!r.stickers.some((s) => s.text === "Уйду со стикером"), "стикеры удалённого убраны");
+
   // Подпись ссылок SigV4 — пример из документации AWS (presigned URL, GET test.txt)
   const { presign } = require("./index.js")._internal;
   const signed = presign({ method: "GET", host: "examplebucket.s3.amazonaws.com", path: "/test.txt", expires: 86400,
