@@ -457,6 +457,11 @@ select option { background: var(--bg-2); color: var(--fg); }
 .song-form { display: grid; gap: 10px; }
 .player { display: grid; gap: 10px; border-color: rgba(255, 212, 121, .4); }
 .player iframe { width: 100%; height: 180px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+.player .p-frame { position: relative; }
+.player .p-frame iframe { display: block; }
+.player .p-wait { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; padding: 12px; text-align: center; border-radius: 12px; background: rgba(10, 16, 34, .85); color: var(--muted); }
+.player .p-wait[hidden] { display: none; }
+.player .p-wait a { color: var(--accent); font-weight: 600; }
 .player .p-title { font-weight: 700; overflow-wrap: anywhere; }
 .player .row { flex-wrap: wrap; }
 .player .row .btn { text-decoration: none; }
