@@ -1,7 +1,8 @@
 "use strict";
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
-  OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX } = window.AIICT;
+  OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
+  FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -402,6 +403,7 @@ function renderTiles() {
     const st = albums[album].state;
     if (!st) continue;
     const n = st.photos.length;
+    if (album === "flakes" && st.closed) { const w = st.photos[0]; set(id, w?.votes ? `🏆 Победитель: ${w.name}` : "🏆 Итоги подведены"); continue; }
     if (album === "flakes" && !st.photos.some((p) => p.mine)) { set(id, n ? `${n} фото · загрузите свою снежинку` : "Сфотографируйте свою снежинку", true); continue; }
     set(id, n ? `${n} фото · ${st.my ? "ваш голос ✓" : "проголосуйте ♡"}` : "Альбом пока пуст", !!n && !st.my);
   }
@@ -1002,20 +1004,22 @@ async function loadPhotos(album) {
 
 function renderPhotos(album, msg = "", isErr = false) {
   const A = albums[album];
-  const { photos, my, voters, limit = 30 } = A.state;
+  const { photos, my, voters, limit = 30, hidden = false, closed = false } = A.state;
   const n = photos.length;
-  const top = Math.max(0, ...photos.map((p) => p.votes));
+  const top = hidden ? 0 : Math.max(0, ...photos.map((p) => p.votes || 0));
   const mineCount = photos.filter((p) => p.mine).length;
   const body = $(`#${album}Body`);
-  const single = limit === 1, full = mineCount >= limit;
+  const single = limit === 1, full = mineCount >= limit || closed;
   const label = (p) => p.name ? `${esc(p.name)}${p.mine ? " (вы)" : ""}` : "❄️ Аноним";
   body.innerHTML = `
     <section class="panel upload-panel">
+      ${album === "flakes" ? `<p class="flakes-when">${closed ? "🏆 Голосование закрыто — победитель объявлен!"
+        : `⏳ Число голосов скрыто до ${FLAKES_RESULTS_HOUR}:${String(FLAKES_RESULTS_MIN).padStart(2, "0")} МСК ${FLAKES_DAY} декабря — тогда объявим победителя.`}</p>` : ""}
       ${full && single && !A.busy ? "" : `<label class="btn upload ${A.busy ? "busy" : ""}">${A.busy ? "⏳ Загрузка…" : A.upload}
         <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" ${single ? "" : "multiple"} data-ph-input hidden ${A.busy ? "disabled" : ""}>
       </label>`}
       <p class="muted small">${single
-        ? (full ? "✓ Ваше фото в альбоме. Чтобы заменить его, удалите прежнее (✕) и загрузите новое." : "Можно загрузить одно фото.")
+        ? (closed ? "" : full ? "✓ Ваше фото в альбоме. Чтобы заменить его, удалите прежнее (✕) и загрузите новое." : "Можно загрузить одно фото.")
         : `${mineCount ? `Вы загрузили ${mineCount} ${plural(mineCount, ["фото", "фото", "фото"])}. ` : ""}Можно выбрать сразу несколько снимков.`}</p>
       <p class="${isErr ? "error" : "ok"}" role="status" data-ph-status>${msg}</p>
     </section>
@@ -1033,8 +1037,8 @@ function renderPhotos(album, msg = "", isErr = false) {
         ${p.canDelete ? `<button class="ph-del" data-ph-del="${esc(p.id)}" aria-label="Удалить фото">✕</button>` : ""}
         <figcaption>
           <span class="ph-name">${label(p)}</span>
-          <button class="ph-vote ${voted ? "on" : ""}" data-ph-vote="${esc(p.id)}" ${p.mine ? "disabled title=\"Своё фото\"" : ""}
-            aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"} ${p.votes}</button>
+          <button class="ph-vote ${voted ? "on" : ""}" data-ph-vote="${esc(p.id)}" ${p.mine ? "disabled title=\"Своё фото\"" : closed ? "disabled title=\"Голосование закрыто\"" : ""}
+            aria-pressed="${voted}" aria-label="${voted ? "Убрать голос" : "Голосовать за это фото"}">${voted ? "♥" : "♡"}${p.votes == null ? "" : ` ${p.votes}`}</button>
         </figcaption>
       </figure>`;
     }).join("")}</div>` : `<p class="muted center">${A.empty}</p>`}`;
