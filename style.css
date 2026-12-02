@@ -712,3 +712,27 @@ html, body { overscroll-behavior-y: contain; }
 .qfeedback { scroll-margin-bottom: calc(var(--tabbar-h) + 80px + env(safe-area-inset-bottom)); }
 #mailBody > .panel + .panel { margin-top: 12px; }
 #mailBody > p.center { margin: 10px 0; }
+
+/* Дед Мороз, проходящий по экрану: не мешает работе (клики и фокус проходят сквозь) */
+.dm-walk {
+  position: fixed; left: 0; bottom: env(safe-area-inset-bottom); z-index: 15;
+  width: 110px; pointer-events: none; user-select: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .35));
+}
+.dm-body { animation: dm-step .55s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+.dm-walk.rtl .dm-svg { transform: scaleX(-1); }
+.dm-svg { display: block; width: 100%; height: auto; }
+.dm-arm-wave { transform-box: view-box; transform-origin: 72px 124px; animation: dm-wave .45s ease-in-out infinite alternate; }
+.dm-bubble {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+  white-space: nowrap; background: #fff; color: #7a1010; font-weight: 700; font-size: .85rem;
+  padding: 4px 10px; border-radius: 12px; margin-bottom: 2px;
+  animation: dm-bubble 2.8s ease-in-out infinite;
+}
+@keyframes dm-step { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-6px) rotate(3deg); } }
+@keyframes dm-wave { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+@keyframes dm-bubble { 0%, 100% { opacity: 0; } 15%, 75% { opacity: 1; } }
+@media (max-width: 899px) {
+  .dm-walk { width: 80px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .dm-walk { display: none; } }
