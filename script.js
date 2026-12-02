@@ -1,6 +1,6 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR } = window.AIICT;
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -42,7 +42,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,12 +272,13 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "kids", "vote", "mail", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "kids", "quiz", "vote", "mail", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
   if (v === "admin" && !session.user.admin) v = "calendar";
   if (session?.user?.mustChange && v !== "calendar") v = "profile";
+  if (v !== "quiz") stopQuizTimer();
   currentView = v;
   VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
   $$("[data-view]").forEach((a) => a.classList.toggle("active", a.dataset.view === v));
@@ -285,6 +286,7 @@ function showView(v) {
   if (v === "playlist") loadPlaylist();
   if (v === "photos") loadPhotos();
   if (v === "kids") loadKids();
+  if (v === "quiz") loadQuiz();
   if (v === "vote") loadVote();
   if (v === "mail") loadMail();
   if (v === "chat") openChat();
@@ -399,6 +401,13 @@ function renderTiles() {
       : k.phase === "guess" ? `Угадайте, кто это · ответы в ${KIDS_REVEAL_HOUR}:00` : "🏆 Ответы открыты",
       k.phase === "upload" ? !k.mine : k.phase === "guess" && k.photos.some((p) => !p.mine && !p.guess));
   }
+  if (quizState) {
+    const q = quizState;
+    const me = q.board.find((r) => r.me);
+    set("#tQuiz", q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me ? ` · ${me.place} место` : ""}`
+      : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
+      : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_HOUR}:00`, q.state === "open" && q.status !== "done");
+  }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
@@ -411,7 +420,8 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, vo, ma, ki] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get"), api("kids.list")]);
+  const [pl, ph, vo, ma, qz, ki] = await Promise.allSettled([api("song.list"), api("photo.list"), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list")]);
+  if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
   if (pl.status === "fulfilled") plState = pl.value;
   if (ph.status === "fulfilled") phState = ph.value;
@@ -486,6 +496,145 @@ function downloadIcs(days, name) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ===== Викторина «Новый год по всему миру» ===== */
+$("#quizDates").textContent = `Только ${QUIZ_DAY} декабря, до ${QUIZ_END_HOUR}:00 (по Москве). В ${QUIZ_END_HOUR}:00 выбираем победителя! Пройти можно один раз.`;
+let quizState = null;
+let quizTimer = null;
+let quizBusy = false;
+const QL = "АБВГ";
+const fmtSec = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} с`;
+
+function stopQuizTimer() { clearInterval(quizTimer); quizTimer = null; }
+async function loadQuiz() {
+  const body = $("#quizBody");
+  if (!quizState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { quizState = await api("quiz.get"); renderQuiz(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function quizBoardHtml(r) {
+  if (!r.board.length) return `<section class="panel"><h3>🏆 Таблица лидеров</h3><p class="muted">Пока никто не закончил викторину. Будьте первым!</p></section>`;
+  const medal = (p) => (p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}.`);
+  return `<section class="panel"><h3>🏆 Таблица лидеров</h3>
+    <ol class="qboard">${r.board.map((b) => `<li class="${b.place === 1 ? "win" : ""} ${b.me ? "me" : ""}">
+      <span class="qb-place">${medal(b.place)}</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}</span>
+      <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>`).join("")}</ol>
+    <p class="muted small">При равных баллах выше тот, кто ответил быстрее.${r.playing ? ` Сейчас проходят: ${r.playing}.` : ""}</p>
+  </section>`;
+}
+function quizReviewHtml(list) {
+  return `<section class="panel"><h3>Разбор ваших вопросов</h3><ol class="qreview">${list.map((q) => `<li>
+      <p class="qr-q">${q.ok ? "✅" : "❌"} ${esc(q.text)}</p>
+      ${q.pic ? `<p class="qr-pic">${esc(q.pic)}</p>` : ""}
+      <p class="small">Правильно: <b>${esc(q.opts[q.correct])}</b>${!q.ok ? ` · ваш ответ: ${q.chosen >= 0 ? esc(q.opts[q.chosen]) : "время вышло"}` : ""}</p>
+      <p class="muted small">${esc(q.fact)}</p></li>`).join("")}</ol></section>`;
+}
+function renderQuiz(msg = "", isErr = false) {
+  stopQuizTimer();
+  const r = quizState;
+  const body = $("#quizBody");
+  $("#quizIntro").hidden = r.status === "running";
+  if (r.status === "done") {
+    const me = r.board.find((b) => b.me);
+    const verdict = r.score >= 9 ? "Настоящий знаток мировых традиций! 🎓" : r.score >= 7 ? "Отличный результат! 🎉"
+      : r.score >= 4 ? "Неплохо! Теперь вы знаете ещё больше 🌍" : "Зато теперь вы знаете много нового 🎄";
+    body.innerHTML = `<section class="panel center qresult">
+        <p class="qres-score">${r.score} <small>из ${r.total}</small></p>
+        <p>${verdict}</p>
+        <p class="muted small">Время: ${fmtSec(r.ms)}${me ? ` · место: ${me.place} из ${r.board.length}` : ""}</p>
+      </section>
+      ${quizBoardHtml(r)}${quizReviewHtml(r.review)}`;
+    return;
+  }
+  if (r.state === "soon") {
+    body.innerHTML = `<section class="panel center"><p>⏳ Викторина откроется <b>${QUIZ_DAY} декабря</b>.</p></section>`;
+    return;
+  }
+  if (r.status === "new" && r.state === "closed") {
+    body.innerHTML = `<p class="center">Викторина завершена, итоги подведены в ${QUIZ_END_HOUR}:00.</p>${quizBoardHtml(r)}`;
+    return;
+  }
+  if (r.status === "new") {
+    body.innerHTML = `<section class="panel qrules">
+        <h3>Правила</h3>
+        <ul>
+          <li>10 вопросов, у каждого свои. Часть вопросов с картинками.</li>
+          <li>На каждый вопрос <b>${Math.round(r.limit / 1000)} секунд</b>. Не успели — ответ не засчитывается.</li>
+          <li>Пройти викторину можно <b>только один раз</b>, начать заново нельзя.</li>
+          <li>Начать можно <b>до ${QUIZ_END_HOUR}:00</b>. В ${QUIZ_END_HOUR}:00 подводим итоги и выбираем победителя.</li>
+          <li>Побеждает тот, у кого больше правильных ответов, а при равенстве — кто ответил быстрее.</li>
+        </ul>
+        <div class="qhonest">🤝 <b>Честная игра:</b> не пользуйтесь интернетом, поисковиками, нейросетями и подсказками коллег.
+          Полагайтесь только на свои знания и интуицию — так мы узнаем, кто у нас самый эрудированный!</div>
+        <label class="check"><input type="checkbox" id="quizPromise"> Обещаю отвечать сам(а), без интернета и подсказок</label>
+        <button class="btn wide" id="quizStart" disabled>Начать викторину</button>
+        <p class="${isErr ? "error" : "ok"} center" role="status">${esc(msg)}</p>
+      </section>
+      ${quizBoardHtml(r)}`;
+    $("#quizPromise").addEventListener("change", (e) => { $("#quizStart").disabled = !e.target.checked; });
+    $("#quizStart").addEventListener("click", startQuiz);
+    return;
+  }
+  // Идёт викторина: текущий вопрос
+  const q = r.q;
+  body.innerHTML = `<section class="panel qcard">
+      <div class="qhead"><span class="muted">Вопрос ${r.i + 1} из ${r.total}</span><span class="qtime" id="quizTime"></span></div>
+      <div class="qbar"><span id="quizBar"></span></div>
+      ${q.pic ? `<p class="qpic" role="img" aria-label="Картинка к вопросу">${esc(q.pic)}</p>` : ""}
+      <h3 class="qtext">${esc(q.text)}</h3>
+      <div class="qopts">${q.opts.map((o, k) => `<button class="qopt" data-qopt="${k}"><span class="ql">${QL[k]}</span><span>${esc(o)}</span></button>`).join("")}</div>
+      <p class="muted small center">🤝 Только знания и интуиция — без интернета</p>
+    </section>`;
+  $$("[data-qopt]").forEach((b) => b.addEventListener("click", () => answerQuiz(Number(b.dataset.qopt))));
+  const end = Date.now() + r.left;
+  const tick = () => {
+    const left = Math.max(0, end - Date.now());
+    const t = $("#quizTime"), bar = $("#quizBar");
+    if (!t) return stopQuizTimer();
+    t.textContent = `⏱ ${Math.ceil(left / 1000)}`;
+    t.classList.toggle("hurry", left < 5000);
+    bar.style.width = `${(left / r.limit) * 100}%`;
+    bar.classList.toggle("hurry", left < 5000);
+    if (left <= 0) { stopQuizTimer(); answerQuiz(-1); }
+  };
+  tick();
+  quizTimer = setInterval(tick, 100);
+}
+async function startQuiz() {
+  $("#quizStart").disabled = true;
+  try { quizState = await api("quiz.start", { promise: true }); renderQuiz(); window.scrollTo(0, 0); }
+  catch (e) { renderQuiz(e.message, true); }
+}
+async function answerQuiz(choice) {
+  if (quizBusy || !quizState || quizState.status !== "running") return;
+  quizBusy = true;
+  stopQuizTimer();
+  $$("[data-qopt]").forEach((b) => { b.disabled = true; });
+  const picked = $(`[data-qopt="${choice}"]`);
+  if (picked) picked.classList.add("picked");
+  try {
+    const res = await api("quiz.answer", { i: quizState.i, choice });
+    quizState = res;
+    if (!res.last) { renderQuiz(); return; }
+    // Подсвечиваем правильный ответ и показываем факт, затем — следующий вопрос
+    const L = res.last;
+    $$("[data-qopt]").forEach((b) => {
+      const k = Number(b.dataset.qopt);
+      b.classList.toggle("right", k === L.correct);
+      b.classList.toggle("wrong", k === L.chosen && !L.ok);
+    });
+    const card = $(".qcard");
+    card.insertAdjacentHTML("beforeend", `<div class="qfeedback ${L.ok ? "good" : "bad"}">
+      <b>${L.ok ? "✅ Верно!" : L.chosen < 0 ? "⏰ Время вышло" : "❌ Неверно"}</b>
+      <p class="small">${esc(L.fact)}</p>
+      <button class="btn wide" id="quizNext">${res.status === "done" ? "Посмотреть результат" : "Следующий вопрос →"}</button></div>`);
+    $("#quizNext").addEventListener("click", () => { renderQuiz(); window.scrollTo(0, 0); });
+    card.querySelector(".qfeedback").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (e) {
+    await loadQuiz();
+    $("#quizBody").insertAdjacentHTML("afterbegin", `<p class="error center">${esc(e.message)}</p>`);
+  } finally { quizBusy = false; }
 }
 
 /* ===== Тайное голосование ===== */
