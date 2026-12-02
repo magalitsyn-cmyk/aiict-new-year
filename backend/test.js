@@ -335,6 +335,34 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: oleg }); assert.equal(r.my, ph1, "голос в общем альбоме не сбросился");
   r = await call("photo.delete", { token: maria, id: tr1 }); assert.equal(r.album, "trees"); assert.equal(r.photos.length, 0);
 
+  // Альбом «Снежинки»: одна снежинка на человека, авторы скрыты (кроме своей и для администратора), голос — отдельный
+  {
+    process.env.NOW_OVERRIDE = "2026-12-08T13:00:00+03:00";
+    const up = async (token) => { const x = await call("photo.upload", { token, type: "image/jpeg", album: "flakes" }); if (x.id) globalThis.__devPhotos.set(`photos/${x.id}.jpg`, {}); return x; };
+    await call("photo.upload", { token: oleg, type: "image/jpeg", album: "flakes" }); // брошенная загрузка не держит место
+    const f1 = (await up(oleg)).id;
+    r = await call("photo.add", { token: oleg, id: f1 });
+    assert.equal(r.album, "flakes"); assert.equal(r.anon, true); assert.equal(r.limit, 1);
+    r = await up(oleg); assert.equal(r.status, 429, "вторую снежинку не загрузить");
+    r = await call("photo.list", { token: maria, album: "flakes" });
+    assert.deepEqual(r.photos.map((p) => p.id), [f1]); assert.equal(r.photos[0].name, null, "автор снежинки скрыт");
+    r = await call("photo.list", { token: oleg, album: "flakes" }); assert.ok(r.photos[0].name, "свою снежинку автор видит подписанной");
+    r = await call("photo.list", { token: admin, album: "flakes" }); assert.equal(r.photos[0].name, null, "до итогов автора не видит даже администратор");
+    r = await call("photo.vote", { token: oleg, id: f1, album: "flakes" }); assert.equal(r.status, 400, "за свою нельзя");
+    r = await call("photo.vote", { token: maria, id: f1, album: "flakes" }); assert.equal(r.my, f1);
+    assert.equal(r.photos[0].votes, null, "до 16:30 число голосов скрыто"); assert.equal(r.hidden, true); assert.equal(r.voters, null, "и общее число голосов тоже");
+    r = await call("photo.list", { token: admin, album: "flakes" }); assert.equal(r.photos[0].votes, 1, "администратор видит голоса заранее");
+    r = await call("photo.list", { token: maria }); assert.ok(!r.photos.some((p) => p.id === f1), "снежинка не попала в общий альбом");
+    process.env.NOW_OVERRIDE = "2026-12-08T16:30:00+03:00";
+    r = await call("photo.list", { token: ivan, album: "flakes" });
+    assert.equal(r.closed, true); assert.equal(r.photos[0].votes, 1, "в 16:30 голоса открыты"); assert.ok(r.photos[0].name, "и авторы тоже");
+    r = await call("photo.vote", { token: ivan, id: f1, album: "flakes" }); assert.equal(r.status, 403, "после 16:30 голосовать нельзя");
+    r = await up(ivan); assert.equal(r.status, 403, "после 16:30 загрузка закрыта");
+    r = await call("photo.delete", { token: oleg, id: f1 }); assert.equal(r.status, 403, "автор не удалит после итогов");
+    r = await call("photo.delete", { token: admin, id: f1 }); assert.equal(r.photos.length, 0);
+    process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
+  }
+
   // «Угадай, кто это»: до 9 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
   {
     const devPut = (url) => globalThis.__devPhotos.set(decodeURIComponent(url.slice("/dev-photos/".length)), {});

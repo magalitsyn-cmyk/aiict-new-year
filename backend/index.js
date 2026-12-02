@@ -828,8 +828,15 @@ const PHOTOS_PER_USER = 30;
 const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
 // Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
 // Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
-const ALBUMS = { photos: "photovote", trees: "treevote" };
-const albumOf = (a) => (a === "trees" ? "trees" : "photos");
+// «Снежинки» (8 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
+const ALBUMS = { photos: "photovote", trees: "treevote", flakes: "flakevote" };
+const ALBUM_LIMIT = { flakes: 1 };
+const ANON_ALBUMS = new Set(["flakes"]);
+const albumOf = (a) => (a === "trees" || a === "flakes" ? a : "photos");
+// В «Снежинках» до FLAKES_RESULTS_AT число голосов не видно (кроме администратора), после — голосование закрыто, открыты голоса и авторы
+const FLAKES_RESULTS_AT = Date.UTC(D.YEAR, 11, D.FLAKES_DAY, D.FLAKES_RESULTS_HOUR, D.FLAKES_RESULTS_MIN) - MSK;
+const albumClosed = (album) => album === "flakes" && now().getTime() >= FLAKES_RESULTS_AT;
+const hiddenVotes = (album) => album === "flakes" && !albumClosed(album);
 const photoAlbum = (p) => albumOf(p.album);
 
 const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
@@ -885,20 +892,31 @@ async function photoList(u, { album } = {}) {
     if (v.sk === u.sk) my = v.photo;
   }
   const admin = isAdmin(u);
+  const closed = albumClosed(album);
+  const anon = ANON_ALBUMS.has(album) && !closed;
+  // Пока голоса скрыты, порядок не должен их выдавать: сортируем только по времени
+  const hidden = hiddenVotes(album);
   const list = ready.map((p) => ({
-    id: p.sk, url: photoStorage.publicUrl(p.key), name: p.name, at: p.at, votes: counts[p.sk] || 0,
-    mine: p.uid === u.sk, canDelete: p.uid === u.sk || admin,
-  })).sort((a, b) => b.votes - a.votes || b.at - a.at);
-  return { album, photos: list, my, voters: votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: PHOTOS_PER_USER };
+    id: p.sk, url: photoStorage.publicUrl(p.key), name: anon && p.uid !== u.sk ? null : p.name, at: p.at,
+    votes: hidden && !admin ? null : counts[p.sk] || 0,
+    mine: p.uid === u.sk, canDelete: admin || (p.uid === u.sk && !closed),
+  })).sort((a, b) => (hidden ? 0 : b.votes - a.votes) || b.at - a.at);
+  return { album, photos: list, my, voters: hidden && !admin ? null : votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: ALBUM_LIMIT[album] || PHOTOS_PER_USER, anon,
+    ...(album === "flakes" ? { hidden, closed, resultsAt: FLAKES_RESULTS_AT } : {}) };
 }
 
 async function photoUpload(u, { type, album }) {
   album = albumOf(album);
+  if (albumClosed(album)) fail(403, "Голосование закрыто, победитель объявлен — загрузка закрыта");
   const ext = PHOTO_TYPES[type];
   if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
   // Незавершённые загрузки старше часа не считаются
-  const mine = (await store.query("photo")).filter((p) => p.uid === u.sk && photoAlbum(p) === album && (p.ready || Date.now() - p.at < 3600e3));
-  if (mine.length >= PHOTOS_PER_USER) fail(429, `Можно загрузить не больше ${PHOTOS_PER_USER} фото`);
+  const own = (await store.query("photo")).filter((p) => p.uid === u.sk && photoAlbum(p) === album);
+  // В альбоме с малым лимитом незавершённая загрузка не должна держать место: прежние черновики удаляем
+  if (ALBUM_LIMIT[album]) await Promise.all(own.filter((p) => !p.ready).map((p) => store.del("photo", p.sk)));
+  const mine = own.filter((p) => p.ready || (!ALBUM_LIMIT[album] && Date.now() - p.at < 3600e3));
+  const limit = ALBUM_LIMIT[album] || PHOTOS_PER_USER;
+  if (mine.length >= limit) fail(429, limit === 1 ? "Можно загрузить только одно фото — удалите прежнее, чтобы заменить" : `Можно загрузить не больше ${limit} фото`);
   const id = `${String(Date.now()).padStart(13, "0")}-${crypto.randomBytes(4).toString("hex")}`;
   const key = `photos/${id}.${ext}`;
   // Черновик: в альбом попадёт после подтверждения загрузки (photo.add)
@@ -920,6 +938,7 @@ async function photoAdd(u, { id }) {
 
 async function photoVote(u, { id, album }) {
   album = albumOf(album);
+  if (albumClosed(album)) fail(403, "Голосование закрыто — победитель уже объявлен");
   const target = id ? String(id) : null;
   if (!target) { await store.del(ALBUMS[album], u.sk); return photoList(u, { album }); }
   const p = await store.get("photo", target);
@@ -933,6 +952,7 @@ async function photoDelete(u, { id }) {
   const p = await store.get("photo", String(id || ""));
   if (!p) fail(404, "Фото не найдено");
   if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Удалить фото может только автор или администратор");
+  if (!isAdmin(u) && albumClosed(photoAlbum(p))) fail(403, "Голосование закрыто — фото уже не удалить");
   await photoStorage.remove(p.key);
   await store.del("photo", p.sk);
   if (p.uid !== u.sk) console.log(`admin ${u.sk}: deleted photo ${p.sk} of ${p.uid}`);
@@ -1239,7 +1259,7 @@ async function adminDelete(admin, { id }) {
     store.query("kompl"), store.query("sticker")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
     store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
