@@ -553,6 +553,121 @@ async function photoDelete(u, { id }) {
   return photoList(u);
 }
 
+/* ===== «Угадай, кто это»: детские фото ===== */
+// Каждый загружает одно своё детское фото (запись kid, sk = id пользователя).
+// До KIDS_OPEN_AT чужие фото не отдаются никому; с KIDS_OPEN_AT — всем, но без владельцев:
+// у фото только случайный pid, и файл лежит по адресу kids/<pid>.<ext>, по которому автора не узнать.
+// Догадки (kidguess, sk = id пользователя) — { pid: id предполагаемого владельца }, их можно менять до KIDS_REVEAL_AT.
+// В KIDS_REVEAL_AT открываются владельцы, верные догадки и таблица лучших угадчиков.
+const KIDS_OPEN_AT = Date.UTC(D.YEAR, 11, D.KIDS_DAY) - MSK;
+const KIDS_REVEAL_AT = KIDS_OPEN_AT + D.KIDS_REVEAL_HOUR * 3600e3;
+const kidsPhase = () => { const t = now().getTime(); return t < KIDS_OPEN_AT ? "upload" : t < KIDS_REVEAL_AT ? "guess" : "reveal"; };
+
+async function kidsList(u) {
+  const [kids, guesses, users] = await Promise.all([store.query("kid"), store.query("kidguess"), store.query("user")]);
+  const names = new Map(users.map((x) => [x.sk, displayName(x)]));
+  const ready = kids.filter((k) => k.ready && names.has(k.sk));
+  const phase = kidsPhase();
+  const admin = isAdmin(u);
+  const mineRec = ready.find((k) => k.sk === u.sk);
+  const base = { phase, openAt: KIDS_OPEN_AT, revealAt: KIDS_REVEAL_AT, now: now().getTime(), count: ready.length,
+    mine: mineRec ? { id: mineRec.pid, url: photoStorage.publicUrl(mineRec.key) } : null };
+  if (phase === "upload") {
+    // До открытия администратор видит список участников (без фото), чтобы при необходимости убрать лишнее
+    return { ...base, photos: [], ...(admin ? { uploaders: ready.map((k) => ({ id: k.pid, name: names.get(k.sk) })) } : {}) };
+  }
+  const myGuess = guesses.find((g) => g.sk === u.sk)?.map || {};
+  // Порядок фото — по случайному pid: по нему не восстановить ни автора, ни время загрузки
+  const order = [...ready].sort((a, b) => (a.pid < b.pid ? -1 : 1));
+  const candidates = ready.map((k) => ({ id: k.sk, name: names.get(k.sk) })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  if (phase === "guess") {
+    return { ...base, candidates, photos: order.map((k) => ({
+      id: k.pid, url: photoStorage.publicUrl(k.key), mine: k.sk === u.sk, guess: k.sk === u.sk ? null : myGuess[k.pid] || null,
+      ...(admin ? { canDelete: true } : {}),
+    })), guessers: guesses.filter((g) => names.has(g.sk) && Object.keys(g.map || {}).length).length };
+  }
+  // Итоги
+  const owner = new Map(ready.map((k) => [k.pid, k.sk]));
+  const right = {}, scores = [];
+  for (const g of guesses) {
+    if (!names.has(g.sk)) continue;
+    let n = 0, total = 0;
+    for (const [pid, who] of Object.entries(g.map || {})) {
+      if (!owner.has(pid) || owner.get(pid) === g.sk) continue;
+      total++;
+      if (owner.get(pid) === who) { n++; right[pid] = (right[pid] || 0) + 1; }
+    }
+    if (total) scores.push({ name: names.get(g.sk), right: n, total, me: g.sk === u.sk });
+  }
+  scores.sort((a, b) => b.right - a.right || a.total - b.total || a.name.localeCompare(b.name, "ru"));
+  return { ...base, candidates, scores, photos: order.map((k) => ({
+    id: k.pid, url: photoStorage.publicUrl(k.key), mine: k.sk === u.sk, owner: names.get(k.sk), right: right[k.pid] || 0,
+    guess: k.sk === u.sk ? null : myGuess[k.pid] || null, guessName: names.get(myGuess[k.pid]) || null,
+    correct: k.sk !== u.sk && myGuess[k.pid] === k.sk, ...(admin ? { canDelete: true } : {}),
+  })) };
+}
+
+async function kidsUpload(u, { type }) {
+  const ext = PHOTO_TYPES[type];
+  if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
+  const phase = kidsPhase();
+  const rec = await store.get("kid", u.sk);
+  if (phase === "reveal") fail(403, "Игра закончилась: ответы уже открыты");
+  if (phase === "guess" && rec?.ready) fail(403, "Фото уже открыты всем, заменить своё нельзя");
+  const pid = crypto.randomBytes(16).toString("hex");
+  const draft = { pid, key: `kids/${pid}.${ext}`, at: Date.now() };
+  // Черновик хранится рядом с текущим фото: заменит его после подтверждения загрузки (kids.add)
+  await store.put({ ...(rec || { pk: "kid", sk: u.sk, ready: false }), draft });
+  return { id: pid, url: photoStorage.signed("PUT", draft.key) };
+}
+
+async function kidsAdd(u, { id }) {
+  const rec = await store.get("kid", u.sk);
+  if (!rec?.draft || rec.draft.pid !== String(id || "")) fail(404, "Фото не найдено");
+  if (kidsPhase() === "reveal" || (kidsPhase() === "guess" && rec.ready)) fail(403, "Заменить фото уже нельзя");
+  if (!(await photoStorage.exists(rec.draft.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
+  if (rec.ready && rec.key) await photoStorage.remove(rec.key);
+  await store.put({ pk: "kid", sk: u.sk, pid: rec.draft.pid, key: rec.draft.key, ready: true, at: Date.now() });
+  return kidsList(u);
+}
+
+// Своё фото автор убирает до открытия; администратор — в любой момент (id — pid фото)
+async function kidsDelete(u, { id }) {
+  const admin = isAdmin(u);
+  let rec;
+  if (id && admin) rec = (await store.query("kid")).find((k) => k.pid === String(id));
+  else {
+    rec = await store.get("kid", u.sk);
+    if (rec && kidsPhase() !== "upload") fail(403, "Фото уже открыты всем, удалить своё нельзя");
+  }
+  if (!rec) fail(404, "Фото не найдено");
+  if (rec.key) await photoStorage.remove(rec.key);
+  if (rec.draft) await photoStorage.remove(rec.draft.key);
+  await store.del("kid", rec.sk);
+  if (rec.sk !== u.sk) console.log(`admin ${u.sk}: deleted kid photo of ${rec.sk}`);
+  return kidsList(u);
+}
+
+async function kidsGuess(u, { id, who }) {
+  const phase = kidsPhase();
+  if (phase === "upload") fail(403, `Угадывать можно с ${D.KIDS_DAY} декабря`);
+  if (phase === "reveal") fail(403, "Ответы уже открыты, догадки менять нельзя");
+  const kids = (await store.query("kid")).filter((k) => k.ready);
+  const target = kids.find((k) => k.pid === String(id || ""));
+  if (!target) fail(404, "Фото не найдено");
+  if (target.sk === u.sk) fail(400, "Это ваше фото");
+  const g = (await store.get("kidguess", u.sk)) || { pk: "kidguess", sk: u.sk, map: {} };
+  if (!who) delete g.map[target.pid];
+  else {
+    if (String(who) === u.sk) fail(400, "Своё фото вы уже знаете 🙂");
+    if (!kids.some((k) => k.sk === String(who))) fail(400, "Этот коллега не загружал фото");
+    g.map[target.pid] = String(who);
+  }
+  g.at = Date.now();
+  await store.put(g);
+  return kidsList(u);
+}
+
 /* ===== Чат ===== */
 // Реакции хранятся в самом сообщении ({ "👍": { uid: имя } }), а каждое изменение
 // пишется в журнал chatrx — по нему клиенты при опросе узнают о новых реакциях на старые сообщения.
@@ -728,9 +843,11 @@ async function adminResetPin(admin, { id }) {
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
+  const [subs, creds, songs, kid] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk)]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
+  if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -829,6 +946,11 @@ async function route(req, ip) {
     case "photo.add": return photoAdd(u, req);
     case "photo.vote": return photoVote(u, req);
     case "photo.delete": return photoDelete(u, req);
+    case "kids.list": return kidsList(u);
+    case "kids.upload": return kidsUpload(u, req);
+    case "kids.add": return kidsAdd(u, req);
+    case "kids.delete": return kidsDelete(u, req);
+    case "kids.guess": return kidsGuess(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "chat.react": return chatReact(u, req);
