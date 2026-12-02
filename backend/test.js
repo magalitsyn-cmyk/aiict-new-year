@@ -477,7 +477,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
   }
 
-  // «Угадай, кто это»: до 9 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
+  // «Угадай, кто это»: до 9 декабря фото видит только автор, в 00:00 открываются без имён, в 16:30 — владельцы
   {
     const devPut = (url) => globalThis.__devPhotos.set(decodeURIComponent(url.slice("/dev-photos/".length)), {});
     const up = async (token, type = "image/jpeg") => {
@@ -516,8 +516,8 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     r = await call("kids.guess", { token: ivan, id: o0 === olegId ? others[0].id : others[1].id, who: mariaId }); assert.equal(r.status, 200);
     r = await call("kids.list", { token: ivan }); assert.equal(r.guessers, 2);
 
-    process.env.NOW_OVERRIDE = "2026-12-09T16:00:00+03:00";
-    r = await call("kids.guess", { token: maria, id: others[1].id, who: o1 }); assert.equal(r.status, 403, "после 16:00 догадки закрыты");
+    process.env.NOW_OVERRIDE = "2026-12-09T16:30:00+03:00";
+    r = await call("kids.guess", { token: maria, id: others[1].id, who: o1 }); assert.equal(r.status, 403, "после 16:30 догадки закрыты");
     r = await call("kids.list", { token: oleg });
     assert.equal(r.phase, "reveal"); assert.ok(r.photos.every((p) => p.owner), "владельцы открыты");
     r = await call("kids.list", { token: maria });
@@ -630,8 +630,8 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("quiz.answer", { token: maria, i: 10, choice: 0 }); assert.equal(r.status, 400);
   r = await call("quiz.get", { token: oleg }); assert.equal(r.status, "new"); assert.equal(r.board.length, 1);
   assert.ok(!r.board[0].me && !r.review, "чужой разбор не виден");
-  process.env.NOW_OVERRIDE = "2026-12-10T16:00:01+03:00";
-  r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:00 не начать");
+  process.env.NOW_OVERRIDE = "2026-12-10T16:30:01+03:00";
+  r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:30 не начать");
   r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
 
   // Комплимент по жребию
