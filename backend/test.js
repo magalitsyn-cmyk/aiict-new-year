@@ -215,6 +215,22 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("song.list", { token: maria });
   r = await call("song.delete", { token: maria, id: r.songs.find((x) => x.mine).id }); assert.equal(r.songs.length, 2);
 
+  // Зависший или упавший push-сервис не превращает отправку в чат в «ошибку сервера»
+  {
+    const webpush = require("web-push");
+    const orig = webpush.sendNotification;
+    await call("push.subscribe", { token: maria, sub: { endpoint: "https://push.example/slow", keys: { p256dh: "x", auth: "y" } }, chat: true });
+    webpush.sendNotification = () => new Promise(() => {});
+    const t0 = Date.now();
+    r = await call("chat.send", { token: ivan, text: "проверка push" });
+    assert.equal(r.status, 200, "зависший push"); assert.ok(Date.now() - t0 < 6000, "ответ не ждёт push дольше срока");
+    webpush.sendNotification = () => Promise.reject(Object.assign(new Error("boom"), { statusCode: 500 }));
+    r = await call("chat.send", { token: ivan, text: "проверка push 2" }); assert.equal(r.status, 200, "упавший push");
+    webpush.sendNotification = orig;
+    await call("push.unsubscribe", { token: maria, endpoint: "https://push.example/slow" });
+    for (const m of (await call("chat.list", { token: ivan })).messages) await call("chat.delete", { token: ivan, id: m.id });
+  }
+
   // Чат
   await call("chat.send", { token: ivan, text: "Привет всем!" });
   await new Promise((r) => setTimeout(r, 5)); // разные миллисекунды — порядок сообщений однозначен
