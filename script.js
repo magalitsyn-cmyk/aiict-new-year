@@ -1,6 +1,7 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY } = window.AIICT;
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
+  OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
 
@@ -42,7 +43,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", kompl: "💌 Тянуть жребий", board: "🏆 Приклеить стикер" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", board: "🏆 Приклеить стикер" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
@@ -272,7 +273,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "mail", "kompl", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "kids", "quiz", "board", "vote", "oscar", "mail", "kompl", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -291,6 +292,7 @@ function showView(v) {
   if (v === "quiz") loadQuiz();
   if (v === "board") loadBoard();
   if (v === "vote") loadVote();
+  if (v === "oscar") loadOscar();
   if (v === "mail") loadMail();
   if (v === "kompl") loadKompl();
   if (v === "chat") openChat();
@@ -418,6 +420,11 @@ function renderTiles() {
     const b = boardState, n = b.stickers.length;
     set("#tBoard", n ? `${n} ${plural(n, ["стикер", "стикера", "стикеров"])}${b.mine ? " · ваш ✓" : " · приклейте свой"}` : "Приклейте первый стикер", !b.mine);
   }
+  if (oscarState) {
+    const o = oscarState, n = Object.keys(o.my).length, all = OSCAR_NOMS.length;
+    set("#tOscar", o.state === "soon" ? `Голосование с ${OSCAR_DAY} декабря` : o.state === "closed" ? "🏆 Вскройте конверты"
+      : n ? `Голоса: ${n} из ${all}${n < all ? " · доголосуйте" : " ✓"}` : `${all} шуточных номинаций · голосуйте`, o.state === "open" && n < all);
+  }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
@@ -437,9 +444,10 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get")]);
   if (ko.status === "fulfilled") komplState = ko.value;
+  if (os.status === "fulfilled") oscarState = os.value;
   if (bo.status === "fulfilled") boardState = bo.value;
   if (qz.status === "fulfilled") quizState = qz.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
@@ -718,6 +726,93 @@ async function saveVote() {
   $("#voteSave").disabled = true;
   try { voteState = await api("vote.set", { dm, sn }); renderVote(`✓ Голос сохранён. Его можно изменить до ${lastVoteDay} декабря`); }
   catch (e) { renderVote(e.message, true); }
+}
+
+/* ===== «Оскар отдела» ===== */
+let oscarState = null;
+let oscarBusy = false;
+const oscarOpened = () => new Set(store.get("aiict-oscar-open", []));
+async function loadOscar() {
+  const body = $("#oscarBody");
+  if (!oscarState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { oscarState = await api("oscar.get"); renderOscar(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+const oscarHead = (n) => `<div class="osc-head"><span class="osc-ico" aria-hidden="true">${n.emoji}</span>
+  <div><h3>${esc(n.title)}</h3><p class="muted small">${esc(n.text)}</p></div></div>`;
+// Список номинантов с полосками: выигравшие (в том числе при ничьей) — золотом
+const oscarList = (list) => {
+  if (!list.length) return `<p class="muted small">В этой номинации никто не получил голосов</p>`;
+  const max = list[0].votes;
+  return `<ol class="results">${list.map((c) => `<li class="${c.votes === max ? "win" : ""}">
+    <span class="r-name">${c.votes === max ? "🏆 " : ""}${esc(c.name)}</span>
+    <span class="r-bar"><span style="width:${Math.round((c.votes / max) * 100)}%"></span></span><b>${c.votes}</b></li>`).join("")}</ol>`;
+};
+const oscarWinners = (list) => (list.length ? list.filter((c) => c.votes === list[0].votes).map((c) => c.name) : []);
+function renderOscar(msg = "", isErr = false) {
+  const o = oscarState;
+  const body = $("#oscarBody");
+  const voters = `${o.voters} ${plural(o.voters, ["человек", "человека", "человек"])}`;
+  $("#oscarInfo").textContent = o.state === "soon" ? `Голосование откроется ${OSCAR_DAY} декабря в 00:00. А пока — присмотритесь к коллегам 👀`
+    : o.state === "open" ? `Голос можно менять до ${OSCAR_RESULTS_DAY - 1} декабря включительно. Победителей объявим ${OSCAR_RESULTS_DAY} декабря на большом финале.`
+    : `Голосование завершено, проголосовали ${voters}. Вскрывайте конверты!`;
+
+  if (o.state === "soon") {
+    body.innerHTML = `<div class="osc-grid">${OSCAR_NOMS.map((n) => `<section class="panel osc-card">${oscarHead(n)}</section>`).join("")}</div>`;
+    return;
+  }
+  if (o.state === "closed") {
+    const opened = oscarOpened();
+    const allOpen = OSCAR_NOMS.every((n) => opened.has(n.id));
+    body.innerHTML = `
+      <div class="row center-row">${allOpen ? "" : `<button class="btn secondary" id="oscarOpenAll">✉️ Вскрыть все конверты</button>`}</div>
+      <div class="osc-grid">${OSCAR_NOMS.map((n) => {
+        const list = o.results[n.id] || [];
+        const w = oscarWinners(list);
+        return `<section class="panel osc-card">${oscarHead(n)}
+          ${opened.has(n.id) ? `<div class="osc-win">${w.length ? `<p class="osc-name">🏆 ${w.map(esc).join(", ")}</p>
+            <details><summary>Все номинанты</summary>${oscarList(list)}</details>`
+            : `<p class="muted">Никто не получил голосов — статуэтка остаётся у Деда Мороза 🎅</p>`}</div>`
+            : `<button class="envelope" data-env="${esc(n.id)}"><span aria-hidden="true">✉️</span> Вскрыть конверт</button>`}
+        </section>`;
+      }).join("")}</div>`;
+    const open = (ids) => { store.set("aiict-oscar-open", [...new Set([...oscarOpened(), ...ids])]); renderOscar(); };
+    body.querySelectorAll("[data-env]").forEach((b) => b.addEventListener("click", () => open([b.dataset.env])));
+    $("#oscarOpenAll")?.addEventListener("click", () => open(OSCAR_NOMS.map((n) => n.id)));
+    return;
+  }
+  if (!o.candidates.length) {
+    body.innerHTML = `<section class="panel"><p>Пока, кроме вас, никто не зарегистрировался. Пригласите коллег в приложение — и они появятся в списке номинантов.</p></section>`;
+    return;
+  }
+  const done = Object.keys(o.my).length;
+  const options = (sel) => `<option value="">— пока не выбрано —</option>` +
+    o.candidates.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  body.innerHTML = `
+    <section class="panel osc-progress">
+      <p><b>Вы проголосовали в ${done} из ${OSCAR_NOMS.length} ${plural(OSCAR_NOMS.length, ["номинации", "номинациях", "номинациях"])}</b></p>
+      <div class="bar"><span style="width:${Math.round((done / OSCAR_NOMS.length) * 100)}%"></span></div>
+      <p class="muted small">Голос сохраняется сразу, как только вы выбрали коллегу. 🔒 Уже голосуют: ${voters}. Кто за кого — не видит никто.</p>
+      <p class="${isErr ? "error" : "ok"}" role="status">${esc(msg)}</p>
+    </section>
+    <div class="osc-grid">${OSCAR_NOMS.map((n) => `<section class="panel osc-card ${o.my[n.id] ? "done" : ""}">${oscarHead(n)}
+      <select data-nom="${esc(n.id)}" aria-label="Номинант: ${esc(n.title)}">${options(o.my[n.id])}</select>
+    </section>`).join("")}</div>
+    ${o.results ? `<details class="panel osc-admin"><summary>🛠️ Промежуточные итоги — видны только администратору</summary>
+      <p class="muted small">Только число голосов, без имён голосовавших. Пригодится, чтобы заранее подготовить награды.</p>
+      ${OSCAR_NOMS.map((n) => `<h4>${n.emoji} ${esc(n.title)}</h4>${oscarList(o.results[n.id] || [])}`).join("")}</details>` : ""}`;
+  body.querySelectorAll("select[data-nom]").forEach((sel) => sel.addEventListener("change", saveOscar));
+}
+async function saveOscar() {
+  if (oscarBusy) return;
+  oscarBusy = true;
+  const sels = $$("#oscarBody select[data-nom]");
+  const picks = Object.fromEntries(sels.map((x) => [x.dataset.nom, x.value || null]));
+  sels.forEach((x) => { x.disabled = true; });
+  const y = window.scrollY;
+  try { oscarState = await api("oscar.set", { picks }); renderOscar("✓ Голос сохранён"); }
+  catch (e) { renderOscar(e.message, true); }
+  finally { oscarBusy = false; window.scrollTo(0, y); }
 }
 
 /* ===== Новогодний плейлист (Яндекс Музыка) ===== */
@@ -1748,7 +1843,7 @@ function renderAdmin() {
   const norm = (x) => x.toLowerCase().replace(/ё/g, "е");
   const q = norm($("#adminSearch").value.trim());
   const list = q ? all.filter((u) => norm(u.name).includes(q)) : all;
-  $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length} · комплимент по жребию: ${all.filter((u) => u.kompl).length}`;
+  $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length} · комплимент по жребию: ${all.filter((u) => u.kompl).length} · «Оскар»: ${all.filter((u) => u.oscar).length}`;
   const me = session.user.id;
   $("#adminBody").innerHTML = list.length ? list.map((u) => `
     <div class="panel u-row">
@@ -1760,6 +1855,7 @@ function renderAdmin() {
           ${u.voted ? `<span class="tag">🗳️ голосовал(а)</span>` : ""}
           ${u.letter ? `<span class="tag">✉️ письмо</span>` : ""}
           ${u.kompl ? `<span class="tag">💌 комплимент</span>` : ""}
+          ${u.oscar ? `<span class="tag">🏅 «Оскар»</span>` : ""}
           ${u.at ? `<span class="tag">с ${fmtDate(u.at)}</span>` : ""}
         </div>
       </div>

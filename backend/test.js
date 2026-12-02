@@ -469,6 +469,34 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   for (const tk of toks) { r = await call("kompl.draw", { token: tk }); got.push(r.draw.id); }
   assert.equal(new Set(got).size, got.length, "каждый вытянул нового человека");
 
+  // «Оскар отдела»
+  r = await call("oscar.get", { token: ivan }); assert.equal(r.state, "soon"); assert.ok(!r.results);
+  r = await call("oscar.set", { token: ivan, picks: { deadline: mariaId } }); assert.equal(r.status, 403, "до 21 декабря закрыто");
+  process.env.NOW_OVERRIDE = "2026-12-21T00:00:01+03:00";
+  r = await call("oscar.get", { token: ivan }); assert.equal(r.state, "open"); assert.ok(!r.results, "итоги до закрытия не видны");
+  assert.ok(!r.candidates.some((c) => c.id === ivanId), "себя в списке нет");
+  r = await call("oscar.set", { token: ivan, picks: { deadline: ivanId } }); assert.equal(r.status, 400, "не за себя");
+  r = await call("oscar.set", { token: ivan, picks: { nope: mariaId } }); assert.equal(r.status, 400, "нет номинации");
+  r = await call("oscar.set", { token: ivan, picks: { deadline: "нет|такого" } }); assert.equal(r.status, 400);
+  r = await call("oscar.set", { token: ivan, picks: { deadline: mariaId, memes: olegId, coffee: "" } });
+  assert.deepEqual(r.my, { deadline: mariaId, memes: olegId }); assert.equal(r.voters, 1);
+  r = await call("oscar.set", { token: oleg, picks: { deadline: mariaId, memes: ivanId } });
+  r = await call("oscar.set", { token: maria, picks: { memes: olegId } });
+  r = await call("oscar.set", { token: ivan, picks: { deadline: olegId, memes: olegId } }); assert.deepEqual(r.my, { deadline: olegId, memes: olegId }, "голос можно изменить");
+  r = await call("oscar.get", { token: maria }); assert.equal(r.voters, 3); assert.deepEqual(r.my, { memes: olegId });
+  assert.ok(!JSON.stringify(r).match(/picks|deadline/), "чужие голоса не видны");
+  r = await ac("oscar.get", { token: admin }); assert.ok(r.results, "администратор видит итоги заранее");
+  assert.equal(r.results.memes[0].name, "Сидоров-Белый Олег"); assert.equal(r.results.memes[0].votes, 2);
+  r = await ac("admin.users", { token: admin }); assert.equal(r.users.find((x) => x.id === ivanId).oscar, true);
+  assert.ok(!JSON.stringify(r).match(/deadline|memes/), "администратор не видит, кто за кого");
+  r = await call("oscar.set", { token: maria, picks: {} }); assert.equal(r.voters, 2, "можно отозвать все голоса");
+  r = await call("oscar.set", { token: maria, picks: { memes: olegId } });
+  process.env.NOW_OVERRIDE = "2026-12-29T00:00:01+03:00";
+  r = await call("oscar.get", { token: ivan }); assert.equal(r.state, "closed");
+  assert.equal(r.results.memes[0].votes, 2); assert.equal(r.results.deadline.length, 2, "ничья: два номинанта по голосу");
+  assert.deepEqual(r.results.zen, []); assert.ok(!JSON.stringify(r.results).match(/voter|uid|picks/));
+  r = await call("oscar.set", { token: ivan, picks: { zen: mariaId } }); assert.equal(r.status, 403, "после закрытия нельзя");
+
   // День оглашения
   process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";
   r = await call("vote.get", { token: maria });

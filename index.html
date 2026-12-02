@@ -36,6 +36,7 @@
       <a href="#trees" data-view="trees" data-api>🎄 Ёлки</a>
       <a href="#board" data-view="board" data-api>🏆 Доска</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
+      <a href="#oscar" data-view="oscar" data-api>🏅 Оскар</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#kompl" data-view="kompl" data-api>💌 Комплименты</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
@@ -85,6 +86,7 @@
         <a class="tile t-trees" href="#trees" data-api><span class="t-ico">🎄</span><b>Ёлки</b><small id="tTrees">Ёлка из подручного</small></a>
         <a class="tile t-board" href="#board" data-api><span class="t-ico">🏆</span><b>Доска итогов</b><small id="tBoard">Чем я горжусь в 2026 году</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
+        <a class="tile t-oscar" href="#oscar" data-api><span class="t-ico">🏅</span><b>«Оскар отдела»</b><small id="tOscar">Шуточные номинации</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
         <a class="tile t-kompl" href="#kompl" data-api><span class="t-ico">💌</span><b>Комплименты</b><small id="tKompl">Комплимент по жребию</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
@@ -191,6 +193,23 @@
         <p class="muted" id="voteDeadline"></p>
       </section>
       <div id="voteBody"></div>
+    </div>
+  </div>
+
+  <!-- «Оскар отдела» -->
+  <div class="view" id="view-oscar" hidden>
+    <div class="oscar-wrap">
+      <section class="panel intro narrow-panel">
+        <div class="intro-art"><span class="oscar-art" aria-hidden="true">🏅</span></div>
+        <h2 class="view-title">«Оскар отдела»</h2>
+        <p>Шуточные номинации для самых ценных коллег года. В каждой номинации выберите одного человека — можно голосовать не во всех.</p>
+        <ul class="rules">
+          <li>Всё анонимно: никто, даже администратор, не увидит, кто за кого голосовал. В итогах — только число голосов.</li>
+          <li>За себя голосовать нельзя (мы знаем, что вы повелитель дедлайнов, но нет).</li>
+        </ul>
+        <p class="muted" id="oscarInfo"></p>
+      </section>
+      <div id="oscarBody"></div>
     </div>
   </div>
 
