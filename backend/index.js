@@ -7,6 +7,7 @@ const D = require("./data.js");
 const store = require("./store.js");
 const { santaReply } = require("./santa.js");
 const sealer = require("./seal.js");
+const quiz = require("./quiz.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -16,6 +17,9 @@ const RESULTS_AT = Date.UTC(D.YEAR, 11, D.VOTE_RESULTS_DAY) - MSK;
 const voteOpen = () => now().getTime() < RESULTS_AT;
 const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
 const lettersOpen = () => now().getTime() >= LETTERS_AT;
+// Викторина открыта в QUIZ_DAY с 00:00 до QUIZ_END_HOUR:00 по Москве (начатую можно доиграть)
+const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
+const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_DAY, D.QUIZ_END_HOUR) - MSK;
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
@@ -292,6 +296,74 @@ async function voteSet(u, { dm, sn }) {
   return voteGet(u);
 }
 
+/* ===== Викторина «Новый год по всему миру» ===== */
+// Каждому — свои 10 вопросов из банка (backend/quiz.js). Вопросы приходят по одному, правильный ответ
+// клиент узнаёт только после своего ответа. Время на вопрос считает сервер: опоздавший ответ не засчитывается.
+function quizState() {
+  const t = now().getTime();
+  return t < QUIZ_FROM ? "soon" : t >= QUIZ_TO ? "closed" : "open";
+}
+async function quizBoard(u) {
+  const [all, users] = await Promise.all([store.query("quiz"), store.query("user")]);
+  const names = Object.fromEntries(users.map((x) => [x.sk, displayName(x)]));
+  const done = all.filter((r) => r.done && names[r.sk])
+    .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined }))
+    .sort((a, b) => b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
+  let place = 0;
+  done.forEach((r, i) => { if (i === 0 || r.score !== done[i - 1].score || r.ms !== done[i - 1].ms) place = i + 1; r.place = place; });
+  return { board: done, playing: all.filter((r) => !r.done && names[r.sk]).length };
+}
+function quizReview(r) {
+  return r.qs.map((item, i) => {
+    const a = r.answers[i] || {};
+    return { ...quiz.publicQuestion(item), correct: quiz.correctIndex(item), chosen: a.c ?? -1, ok: !!a.ok, fact: quiz.factOf(item) };
+  });
+}
+async function quizGet(u) {
+  const r = await store.get("quiz", u.sk);
+  const res = { state: quizState(), from: QUIZ_FROM, to: QUIZ_TO, total: quiz.PER_USER, limit: quiz.LIMIT_MS,
+    status: !r ? "new" : r.done ? "done" : "running", ...(await quizBoard(u)) };
+  if (r && !r.done) {
+    const i = r.answers.length;
+    res.i = i;
+    res.score = r.answers.filter((a) => a.ok).length;
+    res.q = quiz.publicQuestion(r.qs[i]);
+    res.left = Math.max(0, quiz.LIMIT_MS - (now().getTime() - r.shownAt));
+  }
+  if (r && r.done) { res.score = r.score; res.ms = r.ms; res.review = quizReview(r); }
+  return res;
+}
+async function quizStart(u, { promise }) {
+  if (quizState() !== "open") fail(403, quizState() === "soon" ? "Викторина ещё не началась" : "Викторина завершена");
+  if (!promise) fail(400, "Пообещайте отвечать без интернета и подсказок");
+  const item = { pk: "quiz", sk: u.sk, qs: quiz.pickSet(), answers: [], shownAt: now().getTime(), startedAt: now().getTime(), done: false };
+  try { await store.put(item, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
+  return quizGet(u);
+}
+async function quizAnswer(u, { i, choice }) {
+  const r = await store.get("quiz", u.sk);
+  if (!r) fail(400, "Сначала начните викторину");
+  if (r.done) fail(400, "Вы уже ответили на все вопросы");
+  // Повторная отправка того же ответа (сеть) — просто показываем текущее состояние
+  if (Number(i) !== r.answers.length) return { ...(await quizGet(u)), stale: true };
+  const t = now().getTime();
+  const ms = Math.max(0, t - r.shownAt);
+  const item = r.qs[r.answers.length];
+  const c = Number.isInteger(choice) && choice >= 0 && choice < 4 ? choice : -1;
+  const late = ms > quiz.LIMIT_MS + quiz.GRACE_MS;
+  const ok = !late && c === quiz.correctIndex(item);
+  r.answers.push({ c: late ? -1 : c, ok, ms: Math.min(ms, quiz.LIMIT_MS) });
+  r.shownAt = t;
+  if (r.answers.length >= r.qs.length) {
+    r.done = true;
+    r.score = r.answers.filter((a) => a.ok).length;
+    r.ms = r.answers.reduce((s, a) => s + a.ms, 0);
+    r.at = t;
+  }
+  await store.put(r);
+  return { ...(await quizGet(u)), last: { ok, late, correct: quiz.correctIndex(item), chosen: late ? -1 : c, fact: quiz.factOf(item) } };
+}
+
 /* ===== Ящик Деда Мороза ===== */
 // Одно письмо на человека. До дня финала письма видит только автор, потом — все (подпись только по желанию автора).
 async function letterGet(u) {
@@ -561,6 +633,121 @@ async function photoDelete(u, { id }) {
   return photoList(u, { album: p.album });
 }
 
+/* ===== «Угадай, кто это»: детские фото ===== */
+// Каждый загружает одно своё детское фото (запись kid, sk = id пользователя).
+// До KIDS_OPEN_AT чужие фото не отдаются никому; с KIDS_OPEN_AT — всем, но без владельцев:
+// у фото только случайный pid, и файл лежит по адресу kids/<pid>.<ext>, по которому автора не узнать.
+// Догадки (kidguess, sk = id пользователя) — { pid: id предполагаемого владельца }, их можно менять до KIDS_REVEAL_AT.
+// В KIDS_REVEAL_AT открываются владельцы, верные догадки и таблица лучших угадчиков.
+const KIDS_OPEN_AT = Date.UTC(D.YEAR, 11, D.KIDS_DAY) - MSK;
+const KIDS_REVEAL_AT = KIDS_OPEN_AT + D.KIDS_REVEAL_HOUR * 3600e3;
+const kidsPhase = () => { const t = now().getTime(); return t < KIDS_OPEN_AT ? "upload" : t < KIDS_REVEAL_AT ? "guess" : "reveal"; };
+
+async function kidsList(u) {
+  const [kids, guesses, users] = await Promise.all([store.query("kid"), store.query("kidguess"), store.query("user")]);
+  const names = new Map(users.map((x) => [x.sk, displayName(x)]));
+  const ready = kids.filter((k) => k.ready && names.has(k.sk));
+  const phase = kidsPhase();
+  const admin = isAdmin(u);
+  const mineRec = ready.find((k) => k.sk === u.sk);
+  const base = { phase, openAt: KIDS_OPEN_AT, revealAt: KIDS_REVEAL_AT, now: now().getTime(), count: ready.length,
+    mine: mineRec ? { id: mineRec.pid, url: photoStorage.publicUrl(mineRec.key) } : null };
+  if (phase === "upload") {
+    // До открытия администратор видит список участников (без фото), чтобы при необходимости убрать лишнее
+    return { ...base, photos: [], ...(admin ? { uploaders: ready.map((k) => ({ id: k.pid, name: names.get(k.sk) })) } : {}) };
+  }
+  const myGuess = guesses.find((g) => g.sk === u.sk)?.map || {};
+  // Порядок фото — по случайному pid: по нему не восстановить ни автора, ни время загрузки
+  const order = [...ready].sort((a, b) => (a.pid < b.pid ? -1 : 1));
+  const candidates = ready.map((k) => ({ id: k.sk, name: names.get(k.sk) })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  if (phase === "guess") {
+    return { ...base, candidates, photos: order.map((k) => ({
+      id: k.pid, url: photoStorage.publicUrl(k.key), mine: k.sk === u.sk, guess: k.sk === u.sk ? null : myGuess[k.pid] || null,
+      ...(admin ? { canDelete: true } : {}),
+    })), guessers: guesses.filter((g) => names.has(g.sk) && Object.keys(g.map || {}).length).length };
+  }
+  // Итоги
+  const owner = new Map(ready.map((k) => [k.pid, k.sk]));
+  const right = {}, scores = [];
+  for (const g of guesses) {
+    if (!names.has(g.sk)) continue;
+    let n = 0, total = 0;
+    for (const [pid, who] of Object.entries(g.map || {})) {
+      if (!owner.has(pid) || owner.get(pid) === g.sk) continue;
+      total++;
+      if (owner.get(pid) === who) { n++; right[pid] = (right[pid] || 0) + 1; }
+    }
+    if (total) scores.push({ name: names.get(g.sk), right: n, total, me: g.sk === u.sk });
+  }
+  scores.sort((a, b) => b.right - a.right || a.total - b.total || a.name.localeCompare(b.name, "ru"));
+  return { ...base, candidates, scores, photos: order.map((k) => ({
+    id: k.pid, url: photoStorage.publicUrl(k.key), mine: k.sk === u.sk, owner: names.get(k.sk), right: right[k.pid] || 0,
+    guess: k.sk === u.sk ? null : myGuess[k.pid] || null, guessName: names.get(myGuess[k.pid]) || null,
+    correct: k.sk !== u.sk && myGuess[k.pid] === k.sk, ...(admin ? { canDelete: true } : {}),
+  })) };
+}
+
+async function kidsUpload(u, { type }) {
+  const ext = PHOTO_TYPES[type];
+  if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
+  const phase = kidsPhase();
+  const rec = await store.get("kid", u.sk);
+  if (phase === "reveal") fail(403, "Игра закончилась: ответы уже открыты");
+  if (phase === "guess" && rec?.ready) fail(403, "Фото уже открыты всем, заменить своё нельзя");
+  const pid = crypto.randomBytes(16).toString("hex");
+  const draft = { pid, key: `kids/${pid}.${ext}`, at: Date.now() };
+  // Черновик хранится рядом с текущим фото: заменит его после подтверждения загрузки (kids.add)
+  await store.put({ ...(rec || { pk: "kid", sk: u.sk, ready: false }), draft });
+  return { id: pid, url: photoStorage.signed("PUT", draft.key) };
+}
+
+async function kidsAdd(u, { id }) {
+  const rec = await store.get("kid", u.sk);
+  if (!rec?.draft || rec.draft.pid !== String(id || "")) fail(404, "Фото не найдено");
+  if (kidsPhase() === "reveal" || (kidsPhase() === "guess" && rec.ready)) fail(403, "Заменить фото уже нельзя");
+  if (!(await photoStorage.exists(rec.draft.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
+  if (rec.ready && rec.key) await photoStorage.remove(rec.key);
+  await store.put({ pk: "kid", sk: u.sk, pid: rec.draft.pid, key: rec.draft.key, ready: true, at: Date.now() });
+  return kidsList(u);
+}
+
+// Своё фото автор убирает до открытия; администратор — в любой момент (id — pid фото)
+async function kidsDelete(u, { id }) {
+  const admin = isAdmin(u);
+  let rec;
+  if (id && admin) rec = (await store.query("kid")).find((k) => k.pid === String(id));
+  else {
+    rec = await store.get("kid", u.sk);
+    if (rec && kidsPhase() !== "upload") fail(403, "Фото уже открыты всем, удалить своё нельзя");
+  }
+  if (!rec) fail(404, "Фото не найдено");
+  if (rec.key) await photoStorage.remove(rec.key);
+  if (rec.draft) await photoStorage.remove(rec.draft.key);
+  await store.del("kid", rec.sk);
+  if (rec.sk !== u.sk) console.log(`admin ${u.sk}: deleted kid photo of ${rec.sk}`);
+  return kidsList(u);
+}
+
+async function kidsGuess(u, { id, who }) {
+  const phase = kidsPhase();
+  if (phase === "upload") fail(403, `Угадывать можно с ${D.KIDS_DAY} декабря`);
+  if (phase === "reveal") fail(403, "Ответы уже открыты, догадки менять нельзя");
+  const kids = (await store.query("kid")).filter((k) => k.ready);
+  const target = kids.find((k) => k.pid === String(id || ""));
+  if (!target) fail(404, "Фото не найдено");
+  if (target.sk === u.sk) fail(400, "Это ваше фото");
+  const g = (await store.get("kidguess", u.sk)) || { pk: "kidguess", sk: u.sk, map: {} };
+  if (!who) delete g.map[target.pid];
+  else {
+    if (String(who) === u.sk) fail(400, "Своё фото вы уже знаете 🙂");
+    if (!kids.some((k) => k.sk === String(who))) fail(400, "Этот коллега не загружал фото");
+    g.map[target.pid] = String(who);
+  }
+  g.at = Date.now();
+  await store.put(g);
+  return kidsList(u);
+}
+
 /* ===== Чат ===== */
 // Реакции хранятся в самом сообщении ({ "👍": { uid: имя } }), а каждое изменение
 // пишется в журнал chatrx — по нему клиенты при опросе узнают о новых реакциях на старые сообщения.
@@ -736,9 +923,11 @@ async function adminResetPin(admin, { id }) {
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
+  const [subs, creds, songs, kid] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk)]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
+  if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -825,6 +1014,9 @@ async function route(req, ip) {
     case "admin.delete": requireAdmin(u); return adminDelete(u, req);
     case "vote.get": return voteGet(u);
     case "vote.set": return voteSet(u, req);
+    case "quiz.get": return quizGet(u);
+    case "quiz.start": return quizStart(u, req);
+    case "quiz.answer": return quizAnswer(u, req);
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u);
@@ -837,6 +1029,11 @@ async function route(req, ip) {
     case "photo.add": return photoAdd(u, req);
     case "photo.vote": return photoVote(u, req);
     case "photo.delete": return photoDelete(u, req);
+    case "kids.list": return kidsList(u);
+    case "kids.upload": return kidsUpload(u, req);
+    case "kids.add": return kidsAdd(u, req);
+    case "kids.delete": return kidsDelete(u, req);
+    case "kids.guess": return kidsGuess(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "chat.react": return chatReact(u, req);

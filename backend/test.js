@@ -301,6 +301,55 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("photo.list", { token: oleg }); assert.equal(r.my, ph1, "голос в общем альбоме не сбросился");
   r = await call("photo.delete", { token: maria, id: tr1 }); assert.equal(r.album, "trees"); assert.equal(r.photos.length, 0);
 
+  // «Угадай, кто это»: до 8 декабря фото видит только автор, в 00:00 открываются без имён, в 16:00 — владельцы
+  {
+    const devPut = (url) => globalThis.__devPhotos.set(decodeURIComponent(url.slice("/dev-photos/".length)), {});
+    const up = async (token, type = "image/jpeg") => {
+      const u = await call("kids.upload", { token, type }); assert.equal(u.status, 200);
+      devPut(u.url); return call("kids.add", { token, id: u.id });
+    };
+    process.env.NOW_OVERRIDE = "2026-12-07T23:59:00+03:00";
+    r = await call("kids.upload", { token: ivan, type: "image/gif" }); assert.equal(r.status, 400, "формат проверяется");
+    r = await call("kids.upload", { token: ivan, type: "image/jpeg" });
+    r = await call("kids.add", { token: ivan, id: r.id }); assert.equal(r.status, 400, "без файла не засчитывается");
+    r = await up(ivan); assert.equal(r.phase, "upload"); assert.ok(r.mine.url.includes("kids/")); assert.equal(r.count, 1);
+    const firstUrl = r.mine.url;
+    r = await up(ivan, "image/png"); assert.equal(r.count, 1, "одно фото на человека: новое заменяет старое");
+    assert.ok(!globalThis.__devPhotos.has(decodeURIComponent(firstUrl.slice(12))), "старый файл удалён");
+    await up(maria); await up(oleg);
+    r = await call("kids.list", { token: maria });
+    assert.equal(r.count, 3); assert.deepEqual(r.photos, [], "до 8 декабря чужие фото не видны");
+    assert.ok(!r.candidates, "до открытия нет списка участников");
+    r = await call("kids.guess", { token: maria, id: "x", who: ivanId }); assert.equal(r.status, 403, "угадывать рано");
+
+    process.env.NOW_OVERRIDE = "2026-12-08T00:00:01+03:00";
+    r = await call("kids.list", { token: maria });
+    assert.equal(r.phase, "guess"); assert.equal(r.photos.length, 3);
+    assert.ok(!JSON.stringify(r.photos).match(/иван|петрова|сидоров|Иванов|Петрова|Сидоров/), "у фото нет владельцев");
+    assert.deepEqual(r.candidates.map((c) => c.name), ["Иванов Иван", "Петрова Мария", "Сидоров-Белый Олег"]);
+    const mineM = r.photos.find((p) => p.mine), others = r.photos.filter((p) => !p.mine);
+    r = await call("kids.guess", { token: maria, id: mineM.id, who: ivanId }); assert.equal(r.status, 400, "своё не угадывают");
+    r = await call("kids.delete", { token: maria }); assert.equal(r.status, 403, "после открытия своё не удалить");
+    r = await call("kids.upload", { token: maria, type: "image/jpeg" }); assert.equal(r.status, 403, "после открытия не заменить");
+    // Мария угадывает оба чужих фото: одно верно, другое нет
+    const ownerOf = async (pid) => (await store.query("kid")).find((k) => k.pid === pid).sk;
+    const o0 = await ownerOf(others[0].id), o1 = await ownerOf(others[1].id);
+    await call("kids.guess", { token: maria, id: others[0].id, who: o1 });
+    r = await call("kids.guess", { token: maria, id: others[0].id, who: o0 }); assert.equal(r.photos.find((p) => p.id === others[0].id).guess, o0, "догадку можно менять");
+    r = await call("kids.guess", { token: maria, id: others[1].id, who: o0 });
+    r = await call("kids.guess", { token: ivan, id: o0 === olegId ? others[0].id : others[1].id, who: mariaId }); assert.equal(r.status, 200);
+    r = await call("kids.list", { token: ivan }); assert.equal(r.guessers, 2);
+
+    process.env.NOW_OVERRIDE = "2026-12-08T16:00:00+03:00";
+    r = await call("kids.guess", { token: maria, id: others[1].id, who: o1 }); assert.equal(r.status, 403, "после 16:00 догадки закрыты");
+    r = await call("kids.list", { token: oleg });
+    assert.equal(r.phase, "reveal"); assert.ok(r.photos.every((p) => p.owner), "владельцы открыты");
+    r = await call("kids.list", { token: maria });
+    assert.equal(r.photos.filter((p) => p.correct).length, 1, "одна верная догадка");
+    assert.equal(r.scores[0].name, "Петрова Мария"); assert.equal(r.scores[0].right, 1); assert.equal(r.scores[0].total, 2);
+    process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
+  }
+
   // Push о задании дня: текст задания и подготовка к следующему дню
   {
     const { dayPushPayload } = require("./index.js")._internal;
@@ -315,6 +364,45 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
 
   // Push: подписка сохраняется, ключ VAPID создаётся сам
   r = await call("config"); assert.ok(r.vapidPublicKey.length > 60);
+
+  // Викторина: до 9 декабря закрыта
+  const Quiz = require("./quiz.js");
+  process.env.NOW_OVERRIDE = "2026-12-08T23:59:00+03:00";
+  r = await call("quiz.get", { token: maria }); assert.equal(r.state, "soon"); assert.equal(r.status, "new");
+  r = await call("quiz.start", { token: maria, promise: true }); assert.equal(r.status, 403);
+  process.env.NOW_OVERRIDE = "2026-12-09T12:00:00+03:00";
+  r = await call("quiz.start", { token: maria }); assert.equal(r.status, 400, "без обещания не начать");
+  r = await call("quiz.start", { token: maria, promise: true });
+  assert.equal(r.status, "running"); assert.equal(r.i, 0); assert.equal(r.q.opts.length, 4);
+  assert.ok(!("correct" in r.q), "правильный ответ не уходит клиенту заранее");
+  {
+    const rec = await store.get("quiz", "петрова|мария");
+    assert.equal(rec.qs.length, 10); assert.equal(rec.qs.filter((x) => Quiz.BY_ID.get(x.id).pic).length, 4);
+    assert.equal(new Set(rec.qs.map((x) => Quiz.BY_ID.get(x.id).topic)).size, 10, "темы не повторяются");
+    const again = await call("quiz.start", { token: maria, promise: true });
+    assert.deepEqual((await store.get("quiz", "петрова|мария")).qs, rec.qs, "повторный старт не меняет вопросы");
+    assert.equal(again.i, 0);
+    // Ответы: 7 верных, 1 неверный, 1 опоздание, 1 верный
+    for (let i = 0; i < 10; i++) {
+      const item = rec.qs[i], right = Quiz.correctIndex(item);
+      if (i === 8) process.env.NOW_OVERRIDE = "2026-12-09T12:05:00+03:00"; // прошло 5 минут
+      r = await call("quiz.answer", { token: maria, i, choice: i === 7 ? (right + 1) % 4 : right });
+      assert.equal(r.last.correct, right);
+      if (i === 8) { assert.equal(r.last.late, true); assert.equal(r.last.ok, false); } else assert.equal(r.last.ok, i !== 7);
+      if (i === 0) {
+        const dup = await call("quiz.answer", { token: maria, i: 0, choice: right });
+        assert.equal(dup.stale, true); assert.equal(dup.i, 1, "повторный ответ не засчитывается дважды");
+      }
+    }
+  }
+  assert.equal(r.status, "done"); assert.equal(r.score, 8); assert.equal(r.review.length, 10);
+  assert.equal(r.board[0].name, "Петрова Мария"); assert.equal(r.board[0].me, true); assert.equal(r.board[0].place, 1);
+  r = await call("quiz.answer", { token: maria, i: 10, choice: 0 }); assert.equal(r.status, 400);
+  r = await call("quiz.get", { token: oleg }); assert.equal(r.status, "new"); assert.equal(r.board.length, 1);
+  assert.ok(!r.board[0].me && !r.review, "чужой разбор не виден");
+  process.env.NOW_OVERRIDE = "2026-12-09T16:00:01+03:00";
+  r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:00 не начать");
+  r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
 
   // День оглашения
   process.env.NOW_OVERRIDE = "2026-12-23T00:00:01+03:00";

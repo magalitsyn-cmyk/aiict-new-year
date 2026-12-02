@@ -31,6 +31,8 @@
       <a href="#calendar" data-view="calendar">🏠 Главная</a>
       <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
       <a href="#photos" data-view="photos" data-api>📸 Фото</a>
+      <a href="#kids" data-view="kids" data-api>👶 Угадайка</a>
+      <a href="#quiz" data-view="quiz" data-api>🌍 Викторина</a>
       <a href="#trees" data-view="trees" data-api>🎄 Ёлки</a>
       <a href="#vote" data-view="vote" data-api>🗳️ Выборы</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
@@ -76,6 +78,8 @@
       <section class="tiles" aria-label="Разделы">
         <a class="tile t-playlist" href="#playlist" data-api><span class="t-ico">🎶</span><b>Плейлист</b><small id="tPlaylist">Новогодние песни</small></a>
         <a class="tile t-photos" href="#photos" data-api><span class="t-ico">📸</span><b>Фотоальбом</b><small id="tPhotos">Фото и голосование</small></a>
+        <a class="tile t-kids" href="#kids" data-api><span class="t-ico">👶</span><b>Угадай, кто это</b><small id="tKids">Детские фото с утренника</small></a>
+        <a class="tile t-quiz" href="#quiz" data-api><span class="t-ico">🌍</span><b>Викторина</b><small id="tQuiz">Новый год по всему миру</small></a>
         <a class="tile t-trees" href="#trees" data-api><span class="t-ico">🎄</span><b>Ёлки</b><small id="tTrees">Ёлка из подручного</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
@@ -111,6 +115,39 @@
         <p class="muted small">Голосуйте ♡ за самое понравившееся фото: один голос на человека, его можно перенести. За своё фото голосовать нельзя.</p>
       </section>
       <div id="photosBody"></div>
+    </div>
+  </div>
+
+  <!-- «Угадай, кто это»: детские фото -->
+  <div class="view" id="view-kids" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">👶 Угадай, кто это</h2>
+        <p>Каждый сам загружает <b>одно своё детское фото с новогоднего утренника</b>.</p>
+        <ul class="rules">
+          <li>До 8 декабря фото видит только тот, кто его загрузил: ни коллеги, ни организатор чужих снимков не видят.</li>
+          <li><b>8 декабря в 00:00</b> все фото открываются в приложении, но без имён.</li>
+          <li>Весь день угадываем: под каждым чужим фото выберите коллегу, которому, по-вашему, оно принадлежит. Ответы можно менять до 16:00.</li>
+          <li><b>8 декабря в 16:00</b> открываются ответы: под каждым фото появляется имя владельца, вы видите, где угадали, а лучшие угадчики попадают в таблицу.</li>
+          <li>Своё фото можно заменить или удалить до 8 декабря. Кто не успел, может загрузить фото и 8 декабря до 16:00, но заменить его уже не получится.</li>
+        </ul>
+        <p class="muted" id="kidsInfo"></p>
+      </section>
+      <div id="kidsBody"></div>
+    </div>
+  </div>
+
+  <!-- Викторина -->
+  <div class="view" id="view-quiz" hidden>
+    <div class="narrow">
+      <section class="panel intro" id="quizIntro">
+        <div class="intro-art"><span class="quiz-globe" aria-hidden="true">🌍</span></div>
+        <h2 class="view-title">Новый год по всему миру</h2>
+        <p>Как встречают Новый год в Японии, Испании, Исландии и ещё в десятках стран: что едят, во что верят и каких гостей ждут.
+          У каждого <b>свои 10 вопросов</b>, часть из них с картинками. Побеждает самый эрудированный!</p>
+        <p class="muted" id="quizDates"></p>
+      </section>
+      <div id="quizBody"></div>
     </div>
   </div>
 
