@@ -31,6 +31,7 @@
       <a href="#calendar" data-view="calendar">🏠 Главная</a>
       <a href="#playlist" data-view="playlist" data-api>🎶 Плейлист</a>
       <a href="#photos" data-view="photos" data-api>📸 Фото</a>
+      <a href="#rhyme" data-view="rhyme" data-api>📜 Рифмоплёт</a>
       <a href="#kids" data-view="kids" data-api>👶 Угадайка</a>
       <a href="#quiz" data-view="quiz" data-api>🌍 Викторина</a>
       <a href="#flakes" data-view="flakes" data-api>❄️ Снежинки</a>
@@ -83,6 +84,7 @@
       <section class="tiles" aria-label="Разделы">
         <a class="tile t-playlist" href="#playlist" data-api><span class="t-ico">🎶</span><b>Плейлист</b><small id="tPlaylist">Новогодние песни</small></a>
         <a class="tile t-photos" href="#photos" data-api><span class="t-ico">📸</span><b>Фотоальбом</b><small id="tPhotos">Фото и голосование</small></a>
+        <a class="tile t-rhyme" href="#rhyme" data-api><span class="t-ico">📜</span><b>Рифмоплёт</b><small id="tRhyme">Общее стихотворение</small></a>
         <a class="tile t-flakes" href="#flakes" data-api><span class="t-ico">❄️</span><b>Снежинки</b><small id="tFlakes">Анонимное голосование</small></a>
         <a class="tile t-kids" href="#kids" data-api><span class="t-ico">👶</span><b>Угадай, кто это</b><small id="tKids">Детские фото с утренника</small></a>
         <a class="tile t-quiz" href="#quiz" data-api><span class="t-ico">🌍</span><b>Викторина</b><small id="tQuiz">Новый год по всему миру</small></a>
@@ -125,6 +127,20 @@
         <p class="muted small">Голосуйте ♡ за самое понравившееся фото: один голос на человека, его можно перенести. За своё фото голосовать нельзя.</p>
       </section>
       <div id="photosBody"></div>
+    </div>
+  </div>
+
+  <!-- «Рифмоплёт»: общее стихотворение по строчке -->
+  <div class="view" id="view-rhyme" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><span class="kompl-art" aria-hidden="true">📜</span></div>
+        <h2 class="view-title">Рифмоплёт</h2>
+        <p>Пишем всем Центром одно новогоднее стихотворение. Каждый добавляет <b>одну строку</b> и видит только предыдущую — попадите в рифму и ритм!</p>
+        <ul class="rules" id="rhymeRules"></ul>
+        <p class="muted" id="rhymeInfo"></p>
+      </section>
+      <div id="rhymeBody"></div>
     </div>
   </div>
 

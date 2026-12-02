@@ -168,6 +168,7 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .flakes-when { margin: 0 0 12px; font-weight: 600; color: var(--accent, #7cc4ff); }
 .t-flakes { background: linear-gradient(150deg, rgba(190, 225, 255, .18), var(--card) 70%); }
 .t-trees { background: linear-gradient(150deg, rgba(60, 170, 80, .2), var(--card) 70%); }
+.t-rhyme { background: linear-gradient(150deg, rgba(190, 150, 255, .16), var(--card) 70%); }
 .t-kompl { background: linear-gradient(150deg, rgba(255, 110, 150, .16), var(--card) 70%); }
 .t-oscar { background: linear-gradient(150deg, rgba(255, 200, 60, .17), var(--card) 70%); }
 .t-darts { background: linear-gradient(150deg, rgba(255, 90, 90, .16), var(--card) 70%); }
@@ -412,6 +413,27 @@ select option { background: var(--bg-2); color: var(--fg); }
 .st-acts .clap.on { background: rgba(43, 36, 16, .78); color: #fff; }
 .st-acts .clap:disabled { cursor: default; opacity: .75; }
 .st-acts .clap b:empty { display: none; }
+
+/* «Рифмоплёт» */
+.rhyme-paper { background: linear-gradient(170deg, #fbf5e6, #f1e6c8); color: #2b2410; border-radius: var(--radius); padding: 18px 20px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .25); font-family: Georgia, "Times New Roman", serif; display: grid; gap: 6px; }
+.rhyme-paper h2 { color: #6b5a2e; font-family: system-ui, sans-serif; margin-bottom: 4px; }
+.rhyme-dots { color: #8a7a52; letter-spacing: .3em; text-align: center; }
+.rhyme-line { font-size: 1.15rem; line-height: 1.5; font-style: italic; overflow-wrap: anywhere; }
+.rhyme-line.mine { background: rgba(255, 196, 70, .35); border-radius: 6px; margin: 0 -6px; padding: 0 6px; }
+.rhyme-line .rn { font: .7rem system-ui, sans-serif; color: #8a7a52; display: inline-block; min-width: 2em; font-style: normal; }
+.rhyme-paper input { background: rgba(255, 255, 255, .7); color: #2b2410; border-color: rgba(43, 36, 16, .25);
+  font: italic 1.1rem Georgia, "Times New Roman", serif; width: 100%; }
+.rhyme-paper .muted { color: #6b5a2e; }
+.rhyme-paper .btn { font-family: system-ui, sans-serif; }
+.rhyme-paper .btn.secondary { color: #2b2410; background: rgba(43, 36, 16, .08); border-color: rgba(43, 36, 16, .25); }
+.rhyme-paper .error { color: #b3261e; }
+.rhyme-paper .ok { color: #2e7d32; }
+.rhyme-wait { display: flex; gap: 8px; justify-content: center; font-size: 1.6rem; margin: 8px 0; }
+.rhyme-wait span { opacity: .3; }
+.rhyme-wait span.on { opacity: 1; }
+.rhyme-admin li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.rhyme-admin ol { list-style: none; }
 
 /* Комплимент по жребию */
 .kompl-art { font-size: 72px; line-height: 1; }

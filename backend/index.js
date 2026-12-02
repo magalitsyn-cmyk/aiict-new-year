@@ -82,8 +82,9 @@ async function newSession(u) {
   await store.put({ pk: "session", sk: token, uid: u.sk, sv: u.sv || 0, at: Date.now() });
   return { token, user: publicUser(u) };
 }
+const joinedOf = (u) => ((u.jv || 1) === D.DAY_MOVES_V ? u.joined || [] : D.moveJoined(u.joined));
 const publicUser = (u) => ({
-  id: u.sk, last: u.last, first: u.first, name: displayName(u), joined: u.joined || [],
+  id: u.sk, last: u.last, first: u.first, name: displayName(u), joined: joinedOf(u),
   ...(isAdmin(u) ? { admin: true } : {}), ...(u.mustChange ? { mustChange: true } : {}),
 });
 
@@ -93,6 +94,8 @@ async function auth(token) {
   if (!s) fail(401, "Сессия истекла, войдите снова");
   const u = await store.get("user", s.uid);
   if (!u || (s.sv || 0) !== (u.sv || 0)) { await store.del("session", s.sk); fail(401, "Сессия истекла, войдите снова"); }
+  // События сдвигались по датам — переносим отметки «Буду участвовать» на новые дни (один раз)
+  if ((u.jv || 1) !== D.DAY_MOVES_V) { u.joined = joinedOf(u); u.jv = D.DAY_MOVES_V; await store.put(u); }
   return u;
 }
 
@@ -154,7 +157,7 @@ async function register({ last, first, pin }, ip) {
     fail(422, "Этот PIN-код уже занят. Придумайте другой");
   }
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], sv: 0, at: Date.now() };
+  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], jv: D.DAY_MOVES_V, sv: 0, at: Date.now() };
   try { await store.put(u, { ifNotExists: true }); }
   catch (e) {
     await store.del("pin", key);
@@ -354,7 +357,7 @@ async function dartsGet(u) {
   const [scores, users] = await Promise.all([store.query("darts"), store.query("user")]);
   const by = new Map(scores.map((s) => [s.sk, s.score]));
   const rows = users.map((x) => ({ id: x.sk, name: displayName(x), score: by.has(x.sk) ? by.get(x.sk) : null,
-    joined: (x.joined || []).includes(D.DARTS_DAY), ...(x.sk === u.sk ? { me: true } : {}) }))
+    joined: joinedOf(x).includes(D.DARTS_DAY), ...(x.sk === u.sk ? { me: true } : {}) }))
     .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name, "ru"));
   // Места: при равенстве очков — одно место на всех (1, 1, 3…)
   rows.forEach((r, i) => { if (r.score != null) r.place = i && rows[i - 1].score === r.score ? rows[i - 1].place : i + 1; });
@@ -550,6 +553,92 @@ async function boardClap(u, { id }) {
   return boardList(u);
 }
 
+/* ===== «Рифмоплёт»: общее стихотворение по строчке ===== */
+// Запись rhyme, sk = время + случайный хвост, { uid, text, at }. Первую строку задаёт data.js (RHYME_FIRST).
+// Пишем с RHYME_DAY до конца RHYME_OPEN_DAY - 1, видна только последняя строка — и только тому, кто сейчас может
+// продолжить. Следующую строку человек добавляет, когда после его последней появилось RHYME_GAP строк коллег.
+// Целиком стихотворение открывается всем в 00:00 RHYME_OPEN_DAY (без авторов); администратору — заранее, чтобы
+// подготовить чтение на финале и убрать неуместную строку.
+const RHYME_FROM = Date.UTC(D.YEAR, 11, D.RHYME_DAY) - MSK;
+const RHYME_TO = Date.UTC(D.YEAR, 11, D.RHYME_OPEN_DAY) - MSK;
+const RHYME_LEN = 100;
+const rhymeState = () => { const t = now().getTime(); return t < RHYME_FROM ? "soon" : t < RHYME_TO ? "open" : "reveal"; };
+// Сколько строк коллег ещё нужно, чтобы я мог написать снова (0 — можно)
+function rhymeWait(lines, uid) {
+  let i = lines.length - 1;
+  while (i >= 0 && lines[i].uid !== uid) i--;
+  return i < 0 ? 0 : Math.max(0, D.RHYME_GAP - (lines.length - 1 - i));
+}
+async function rhymeGet(u) {
+  const lines = await store.query("rhyme");
+  const state = rhymeState();
+  const last = lines[lines.length - 1];
+  const wait = rhymeWait(lines, u.sk);
+  const lastMine = !!last && last.uid === u.sk;
+  const res = { state, opensAt: RHYME_FROM, revealAt: RHYME_TO, gap: D.RHYME_GAP, max: RHYME_LEN,
+    count: lines.length + 1, authors: new Set(lines.map((l) => l.uid)).size,
+    my: lines.filter((l) => l.uid === u.sk).length, wait, lastMine };
+  // Последняя строка: продолжающему — чтобы подхватить рифму, автору — чтобы её можно было поправить
+  if (state === "open" && (wait === 0 || lastMine)) res.last = last ? last.text : D.RHYME_FIRST;
+  if (state === "reveal" || isAdmin(u)) {
+    res.lines = [{ n: 1, text: D.RHYME_FIRST, first: true },
+      ...lines.map((l, i) => ({ n: i + 2, text: l.text, ...(l.uid === u.sk ? { mine: true } : {}),
+        ...(isAdmin(u) ? { id: l.sk } : {}) }))];
+  }
+  return res;
+}
+function cleanLine(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  if (t.length < 3) fail(400, "Напишите строку стихотворения");
+  if (t.length > RHYME_LEN) fail(400, `Строка длиннее ${RHYME_LEN} символов`);
+  return t;
+}
+function rhymeOpenOrFail() {
+  const st = rhymeState();
+  if (st === "soon") fail(403, `«Рифмоплёт» начнётся ${D.RHYME_DAY} декабря`);
+  if (st === "reveal") fail(403, "Стихотворение уже дописано: читаем его на финале");
+}
+async function rhymeAdd(u, { text }) {
+  rhymeOpenOrFail();
+  const t = cleanLine(text);
+  const lines = await store.query("rhyme");
+  const wait = rhymeWait(lines, u.sk);
+  if (wait) fail(400, `Следующую строку можно добавить, когда коллеги напишут ещё ${wait} ${["строку", "строки", "строк"][wait === 1 ? 0 : wait < 5 ? 1 : 2]}`);
+  // Порядок строк — по sk, поэтому время строго растёт даже для строк, пришедших в одну миллисекунду
+  const ts = Math.max(Date.now(), lines.length ? Number(lines[lines.length - 1].sk.split("-")[0]) + 1 : 0);
+  await store.put({ pk: "rhyme", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, text: t, at: ts });
+  // Тому, чья строка теперь отстоит на RHYME_GAP, снова можно писать — сообщаем
+  const back = lines[lines.length - D.RHYME_GAP];
+  if (back && back.uid !== u.sk && !lines.slice(lines.length - D.RHYME_GAP + 1).some((l) => l.uid === back.uid)) {
+    try {
+      await sendPush((s) => s.uid === back.uid, { title: "📜 Рифмоплёт ждёт вас", tag: "rhyme", url: SITE + "#rhyme",
+        body: `Коллеги написали ещё ${D.RHYME_GAP} строки — можно добавить следующую.` });
+    } catch (e) { console.error("rhyme push", e); }
+  }
+  return rhymeGet(u);
+}
+// Свою строку можно изменить или убрать, пока её никто не продолжил
+async function rhymeLastMine(u) {
+  rhymeOpenOrFail();
+  const last = (await store.query("rhyme", { desc: true, limit: 1 }))[0];
+  if (!last || last.uid !== u.sk) fail(400, "Строку уже продолжили — изменить её больше нельзя");
+  return last;
+}
+async function rhymeEdit(u, { text }) {
+  const last = await rhymeLastMine(u);
+  await store.put({ ...last, text: cleanLine(text) });
+  return rhymeGet(u);
+}
+async function rhymeDelete(u, { id }) {
+  if (id != null && isAdmin(u)) {
+    const l = await store.get("rhyme", String(id));
+    if (!l) fail(404, "Строка не найдена");
+    await store.del("rhyme", l.sk);
+    if (l.uid !== u.sk) console.log(`admin ${u.sk}: deleted rhyme line ${l.sk}`);
+  } else await store.del("rhyme", (await rhymeLastMine(u)).sk);
+  return rhymeGet(u);
+}
+
 /* ===== Комплимент по жребию ===== */
 // Жребий (kdraw, sk = id тянувшего) — { to }: тянется один раз, комплимент этому человеку обязателен.
 // Комплименты (kompl, sk = "автор>адресат") — один на пару, текст можно изменить. Адресат видит только текст:
@@ -739,7 +828,7 @@ const PHOTOS_PER_USER = 30;
 const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
 // Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
 // Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
-// «Снежинки» (7 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
+// «Снежинки» (8 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
 const ALBUMS = { photos: "photovote", trees: "treevote", flakes: "flakevote" };
 const ALBUM_LIMIT = { flakes: 1 };
 const ANON_ALBUMS = new Set(["flakes"]);
@@ -1099,6 +1188,7 @@ function dayPushPayload(day, next) {
   if (day.d === D.LETTERS_OPEN_DAY - 1) body += " Последний день, чтобы написать письмо Деду Морозу!";
   else if (day.d === D.VOTE_RESULTS_DAY - 1) body += " Сегодня последний день, чтобы проголосовать или изменить голос!";
   if (day.d === D.OSCAR_RESULTS_DAY - 1) body += " Последний день голосования в «Оскаре отдела»!";
+  if (day.d === D.RHYME_OPEN_DAY - 1) body += " Последний день, чтобы дописать строку в «Рифмоплёт»!";
   if (next && next.prep) body += `\nК следующему дню (${next.d} дек.): ${cut(next.prep, 90)}`;
   return { title: `${day.emoji} ${day.d} декабря — ${day.title}`, body, tag: `day-${day.d}`, url: SITE };
 }
@@ -1250,6 +1340,7 @@ async function route(req, ip) {
     case "setJoined": {
       const days = new Set(D.DAYS.map((d) => d.d));
       u.joined = [...new Set((req.joined || []).map(Number))].filter((n) => days.has(n));
+      u.jv = D.DAY_MOVES_V;
       await store.put(u);
       return { user: publicUser(u) };
     }
@@ -1274,6 +1365,10 @@ async function route(req, ip) {
     case "board.edit": return boardEdit(u, req);
     case "board.delete": return boardDelete(u, req);
     case "board.clap": return boardClap(u, req);
+    case "rhyme.get": return rhymeGet(u);
+    case "rhyme.add": return rhymeAdd(u, req);
+    case "rhyme.edit": return rhymeEdit(u, req);
+    case "rhyme.delete": return rhymeDelete(u, req);
     case "kompl.get": return komplGet(u);
     case "kompl.draw": return komplDraw(u);
     case "kompl.send": return komplSend(u, req);

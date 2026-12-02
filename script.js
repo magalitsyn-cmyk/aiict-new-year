@@ -2,6 +2,7 @@
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
+  RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, DAY_MOVES_V, moveJoined,
   FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
 const API = window.AIICT_API || "";
@@ -44,11 +45,17 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку" };
 const linkBtn = (day) => (day.link && API ? `<a class="btn link-btn" href="#${day.link}">${LINKS[day.link]}</a>` : "");
 
 /* ===== Сессия и API ===== */
 let session = store.get("aiict-session", null); // { token, user }
+// События сдвигались по датам — один раз переносим сохранённые отметки «Буду участвовать» на новые дни
+if (store.get("aiict-joined-v", 1) !== DAY_MOVES_V) {
+  store.set("aiict-joined", moveJoined(store.get("aiict-joined", [])));
+  if (session?.user) { session.user.joined = moveJoined(session.user.joined); store.set("aiict-session", session); }
+  store.set("aiict-joined-v", DAY_MOVES_V);
+}
 let joined = new Set(session?.user?.joined || store.get("aiict-joined", []));
 
 class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
@@ -274,7 +281,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "kids", "quiz", "board", "vote", "oscar", "darts", "mail", "kompl", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "mail", "kompl", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -289,6 +296,7 @@ function showView(v) {
   document.body.dataset.view = v;
   if (v === "playlist") loadPlaylist();
   if (v === "photos" || v === "trees" || v === "flakes") loadPhotos(v);
+  if (v === "rhyme") loadRhyme();
   if (v === "kids") loadKids();
   if (v === "quiz") loadQuiz();
   if (v === "board") loadBoard();
@@ -420,6 +428,12 @@ function renderTiles() {
       : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
       : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_HOUR}:00`, q.state === "open" && q.status !== "done");
   }
+  if (rhymeState) {
+    const r = rhymeState;
+    set("#tRhyme", r.state === "soon" ? `Начнём ${RHYME_DAY} декабря` : r.state === "reveal" ? `📜 Стихотворение целиком · ${r.count} ${plural(r.count, ["строка", "строки", "строк"])}`
+      : r.lastMine ? "Ваша строка последняя ✓" : r.wait ? `Ваша строка в стихе ✓ · ждём ещё ${r.wait}` : r.my ? "Можно добавить ещё строку" : "Допишите свою строку",
+      r.state === "open" && !r.wait && !r.lastMine);
+  }
   if (boardState) {
     const b = boardState, n = b.stickers.length;
     set("#tBoard", n ? `${n} ${plural(n, ["стикер", "стикера", "стикеров"])}${b.mine ? " · ваш ✓" : " · приклейте свой"}` : "Приклейте первый стикер", !b.mine);
@@ -453,8 +467,9 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" })]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get")]);
+  if (rh.status === "fulfilled") rhymeState = rh.value;
   if (ko.status === "fulfilled") komplState = ko.value;
   if (os.status === "fulfilled") oscarState = os.value;
   if (da.status === "fulfilled") dartsState = da.value;
@@ -1327,6 +1342,107 @@ function renderBoard(msg = "", isErr = false) {
     b.disabled = true;
     try { boardState = await api("board.clap", { id: b.dataset.stClap }); renderBoard(); }
     catch (x) { renderBoard(x.message, true); }
+  }));
+}
+
+/* ===== «Рифмоплёт»: общее стихотворение ===== */
+let rhymeState = null;
+let rhymeEditing = false;
+$("#rhymeRules").innerHTML = `<li>Пишем с <b>${RHYME_DAY}</b> по <b>${RHYME_OPEN_DAY - 1} декабря</b> включительно. Первую строку уже придумали за вас.</li>
+  <li>Следующую строку можно добавить, когда после вашей появятся <b>${RHYME_GAP} новые строки</b> от коллег.</li>
+  <li>Свою строку можно исправить или убрать, пока её никто не продолжил.</li>
+  <li>Целиком стихотворение откроется всем <b>${RHYME_OPEN_DAY} декабря</b> и прозвучит на большом финале. Авторов строк не показываем.</li>`;
+async function loadRhyme() {
+  const body = $("#rhymeBody");
+  if (!rhymeState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { rhymeState = await api("rhyme.get"); renderRhyme(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+const rhymeLines = (lines) => lines.map((l) => `<p class="rhyme-line${l.mine ? " mine" : ""}"><span class="rn">${l.n}</span>${esc(l.text)}</p>`).join("");
+function renderRhyme(msg = "", isErr = false) {
+  const r = rhymeState;
+  const body = $("#rhymeBody");
+  const lines = `${r.count} ${plural(r.count, ["строка", "строки", "строк"])}`;
+  $("#rhymeInfo").textContent = r.state === "soon" ? `«Рифмоплёт» начнётся ${RHYME_DAY} декабря.`
+    : `В стихотворении уже ${lines}${r.authors ? ` от ${r.authors} ${plural(r.authors, ["автора", "авторов", "авторов"])}` : ""}.`;
+  const status = msg ? `<p class="${isErr ? "error" : "ok"} center" role="status">${esc(msg)}</p>` : "";
+  let main;
+  if (r.state === "soon") {
+    main = `<section class="panel center"><p>⏳ Первая строка ждёт продолжения с <b>${RHYME_DAY} декабря</b>.</p></section>`;
+  } else if (r.state === "reveal") {
+    main = `<section class="rhyme-paper"><h2>📜 Наше стихотворение · ${lines}</h2>${rhymeLines(r.lines)}
+      ${r.my ? `<p class="muted small">Ваши строки подсвечены — их видите только вы.</p>` : ""}</section>`;
+  } else if (r.lastMine) {
+    main = `<section class="rhyme-paper">
+      <h2>Ваша строка — последняя</h2>
+      <p class="rhyme-dots">· · ·</p>
+      ${rhymeEditing ? `<form id="rhymeForm" class="kompl-form">
+          <input id="rhymeText" maxlength="${r.max}" value="${esc(r.last)}" aria-label="Ваша строка" autocomplete="off">
+          <div class="row"><button class="btn">Сохранить</button><button type="button" class="btn secondary" id="rhymeCancel">Отмена</button></div>
+        </form>`
+      : `<p class="rhyme-line mine">${esc(r.last)}</p>
+        <p class="muted small">Ждём, пока коллеги её продолжат. Пока этого не случилось, строку можно исправить или убрать.</p>
+        <div class="row"><button class="btn secondary" id="rhymeEdit">✏️ Исправить</button><button class="btn secondary" id="rhymeDel">Убрать</button></div>`}
+    </section>`;
+  } else if (r.wait) {
+    const done = RHYME_GAP - r.wait;
+    main = `<section class="panel center">
+      <p class="ok">✓ Ваша строка уже в стихотворении${r.my > 1 ? ` (строк от вас: ${r.my})` : ""}</p>
+      <div class="rhyme-wait" aria-hidden="true">${Array.from({ length: RHYME_GAP }, (_, i) => `<span class="${i < done ? "on" : ""}">✍️</span>`).join("")}</div>
+      <p>Добавить ещё одну можно, когда коллеги напишут ещё <b>${r.wait} ${plural(r.wait, ["строку", "строки", "строк"])}</b>. Мы пришлём уведомление, когда подойдёт ваша очередь.</p>
+    </section>`;
+  } else {
+    main = `<form class="rhyme-paper" id="rhymeForm">
+      <h2>${r.count === 1 ? "Начало стихотворения" : "Предыдущая строка"}</h2>
+      ${r.count > 1 ? `<p class="rhyme-dots">· · ·</p>` : ""}
+      <p class="rhyme-line">${esc(r.last)}</p>
+      <input id="rhymeText" maxlength="${r.max}" placeholder="Ваша строка-продолжение…" aria-label="Ваша строка" autocomplete="off">
+      <div class="row between"><span class="muted small">Одна строка, до ${r.max} символов</span><span class="muted small" id="rhymeCount"></span></div>
+      <button class="btn">✍️ Добавить строку</button>
+    </form>`;
+  }
+  // Администратор видит текст заранее: готовит чтение на финале и может убрать неуместную строку
+  const admin = r.state !== "reveal" && r.lines ? `<section class="panel rhyme-admin">
+      <h2>🛠️ Для администратора · весь текст</h2>
+      <ol>${r.lines.map((l) => `<li><span><span class="muted small">${l.n}.</span> ${esc(l.text)}</span>
+        ${l.id ? `<button class="btn secondary" data-rhyme-del="${esc(l.id)}">✕</button>` : ""}</li>`).join("")}</ol>
+    </section>` : "";
+  body.innerHTML = status + main + admin;
+
+  const inp = $("#rhymeText");
+  if (inp) {
+    const cnt = $("#rhymeCount");
+    const upd = () => { if (cnt) cnt.textContent = `${inp.value.length} / ${r.max}`; };
+    inp.addEventListener("input", upd); upd();
+    if (rhymeEditing) inp.focus({ preventScroll: true });
+    $("#rhymeForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = inp.value, wasEdit = rhymeEditing;
+      e.target.querySelector("button").disabled = true;
+      try {
+        rhymeState = await api(wasEdit ? "rhyme.edit" : "rhyme.add", { text });
+        rhymeEditing = false;
+        renderRhyme(wasEdit ? "✓ Строка исправлена" : "✓ Строка добавлена в стихотворение");
+      } catch (x) {
+        // Пока писали, стихотворение могло измениться — берём свежее состояние, но текст не теряем
+        try { rhymeState = await api("rhyme.get"); } catch { /* покажем старое */ }
+        if (!rhymeState.lastMine) rhymeEditing = false;
+        renderRhyme(x.message, true);
+        if ($("#rhymeText")) $("#rhymeText").value = text;
+      }
+    });
+  }
+  $("#rhymeEdit")?.addEventListener("click", () => { rhymeEditing = true; renderRhyme(); });
+  $("#rhymeCancel")?.addEventListener("click", () => { rhymeEditing = false; renderRhyme(); });
+  $("#rhymeDel")?.addEventListener("click", async () => {
+    if (!confirm("Убрать вашу строку из стихотворения?")) return;
+    try { rhymeState = await api("rhyme.delete"); renderRhyme("Строка убрана"); }
+    catch (x) { renderRhyme(x.message, true); }
+  });
+  $$("[data-rhyme-del]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Убрать эту строку из стихотворения? Это действие администратора.")) return;
+    try { rhymeState = await api("rhyme.delete", { id: b.dataset.rhymeDel }); renderRhyme("Строка убрана"); }
+    catch (x) { renderRhyme(x.message, true); }
   }));
 }
 
