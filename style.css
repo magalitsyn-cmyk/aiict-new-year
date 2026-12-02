@@ -159,6 +159,8 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-vote { background: linear-gradient(150deg, rgba(255, 90, 95, .14), var(--card) 70%); }
 .t-mail { background: linear-gradient(150deg, rgba(255, 212, 121, .14), var(--card) 70%); }
 .t-chat { background: linear-gradient(150deg, rgba(90, 209, 154, .13), var(--card) 70%); }
+.t-trees { background: linear-gradient(150deg, rgba(90, 209, 154, .14), var(--card) 70%); }
+.t-progress { grid-column: 1 / -1; }
 .t-progress .bar { margin: 8px 0 6px; }
 .link { background: none; border: 0; color: var(--accent); font-size: .82rem; padding: 0; text-align: left; justify-self: start; }
 .link:hover { text-decoration: underline; }

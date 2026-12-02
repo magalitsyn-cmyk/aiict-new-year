@@ -448,6 +448,11 @@ const PHOTO_BUCKET = process.env.BUCKET || "";
 const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const PHOTOS_PER_USER = 30;
 const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
+// Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
+// Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
+const ALBUMS = { photos: "photovote", trees: "treevote" };
+const albumOf = (a) => (a === "trees" ? "trees" : "photos");
+const photoAlbum = (p) => albumOf(p.album);
 
 const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
@@ -488,10 +493,11 @@ const photoStorage = {
   },
 };
 
-async function photoList(u) {
-  const [photos, votes, users] = await Promise.all([store.query("photo"), store.query("photovote"), store.query("user")]);
+async function photoList(u, { album } = {}) {
+  album = albumOf(album);
+  const [photos, votes, users] = await Promise.all([store.query("photo"), store.query(ALBUMS[album]), store.query("user")]);
   const exists = new Set(users.map((x) => x.sk));
-  const ready = photos.filter((p) => p.ready);
+  const ready = photos.filter((p) => p.ready && photoAlbum(p) === album);
   const ids = new Set(ready.map((p) => p.sk));
   const counts = {};
   let my = null;
@@ -505,19 +511,20 @@ async function photoList(u) {
     id: p.sk, url: photoStorage.publicUrl(p.key), name: p.name, at: p.at, votes: counts[p.sk] || 0,
     mine: p.uid === u.sk, canDelete: p.uid === u.sk || admin,
   })).sort((a, b) => b.votes - a.votes || b.at - a.at);
-  return { photos: list, my, voters: votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: PHOTOS_PER_USER };
+  return { album, photos: list, my, voters: votes.filter((v) => ids.has(v.photo) && exists.has(v.sk)).length, limit: PHOTOS_PER_USER };
 }
 
-async function photoUpload(u, { type }) {
+async function photoUpload(u, { type, album }) {
+  album = albumOf(album);
   const ext = PHOTO_TYPES[type];
   if (!ext) fail(400, "Подходят фото в формате JPG, PNG или WebP");
   // Незавершённые загрузки старше часа не считаются
-  const mine = (await store.query("photo")).filter((p) => p.uid === u.sk && (p.ready || Date.now() - p.at < 3600e3));
+  const mine = (await store.query("photo")).filter((p) => p.uid === u.sk && photoAlbum(p) === album && (p.ready || Date.now() - p.at < 3600e3));
   if (mine.length >= PHOTOS_PER_USER) fail(429, `Можно загрузить не больше ${PHOTOS_PER_USER} фото`);
   const id = `${String(Date.now()).padStart(13, "0")}-${crypto.randomBytes(4).toString("hex")}`;
   const key = `photos/${id}.${ext}`;
   // Черновик: в альбом попадёт после подтверждения загрузки (photo.add)
-  await store.put({ pk: "photo", sk: id, uid: u.sk, name: displayName(u), key, ready: false, at: Date.now() });
+  await store.put({ pk: "photo", sk: id, uid: u.sk, name: displayName(u), key, album, ready: false, at: Date.now() });
   return { id, url: photoStorage.signed("PUT", key) };
 }
 
@@ -530,17 +537,18 @@ async function photoAdd(u, { id }) {
     p.at = Date.now();
     await store.put(p);
   }
-  return photoList(u);
+  return photoList(u, { album: p.album });
 }
 
-async function photoVote(u, { id }) {
+async function photoVote(u, { id, album }) {
+  album = albumOf(album);
   const target = id ? String(id) : null;
-  if (!target) { await store.del("photovote", u.sk); return photoList(u); }
+  if (!target) { await store.del(ALBUMS[album], u.sk); return photoList(u, { album }); }
   const p = await store.get("photo", target);
-  if (!p || !p.ready) fail(404, "Фото не найдено");
+  if (!p || !p.ready || photoAlbum(p) !== album) fail(404, "Фото не найдено");
   if (p.uid === u.sk) fail(400, "За своё фото голосовать нельзя");
-  await store.put({ pk: "photovote", sk: u.sk, photo: target, at: Date.now() });
-  return photoList(u);
+  await store.put({ pk: ALBUMS[album], sk: u.sk, photo: target, at: Date.now() });
+  return photoList(u, { album });
 }
 
 async function photoDelete(u, { id }) {
@@ -550,7 +558,7 @@ async function photoDelete(u, { id }) {
   await photoStorage.remove(p.key);
   await store.del("photo", p.sk);
   if (p.uid !== u.sk) console.log(`admin ${u.sk}: deleted photo ${p.sk} of ${p.uid}`);
-  return photoList(u);
+  return photoList(u, { album: p.album });
 }
 
 /* ===== Чат ===== */
@@ -730,7 +738,7 @@ async function adminDelete(admin, { id }) {
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
   const [subs, creds, songs] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
-  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk),
+  await Promise.all([store.del("vote", u.sk), store.del("letter", u.sk), store.del("photovote", u.sk), store.del("treevote", u.sk),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
@@ -824,7 +832,7 @@ async function route(req, ip) {
     case "song.lookup": return songLookup(req);
     case "song.add": case "song.set": return songAdd(u, req);
     case "song.delete": return songDelete(u, req);
-    case "photo.list": return photoList(u);
+    case "photo.list": return photoList(u, req);
     case "photo.upload": return photoUpload(u, req);
     case "photo.add": return photoAdd(u, req);
     case "photo.vote": return photoVote(u, req);
