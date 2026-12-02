@@ -942,8 +942,17 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
 
     <div class="list-head">
       <h2>В плейлисте ${n} ${plural(n, ["песня", "песни", "песен"])}</h2>
-      ${n ? `<button class="ghost" id="plCopy">📋 Скопировать все ссылки</button>` : ""}
+      ${n ? `<span class="row pl-tools"><button class="ghost" id="plExport">📤 В Яндекс Музыку</button><button class="ghost" id="plCopy">📋 Скопировать ссылки</button></span>` : ""}
     </div>
+    ${n ? `<details class="panel pl-export" id="plExportHelp">
+      <summary>Как перенести плейлист в Яндекс Музыку</summary>
+      <ol class="small">
+        <li>Нажмите «📤 В Яндекс Музыку» — список песен скопируется и скачается файлом <code>aiict-playlist.txt</code>.</li>
+        <li>Откройте <a href="https://music.yandex.ru/import" target="_blank" rel="noopener">music.yandex.ru/import</a> (войдите в свой аккаунт).</li>
+        <li>Вставьте список в поле или загрузите файл и нажмите «Найти» — Яндекс Музыка соберёт новый плейлист.</li>
+      </ol>
+      <p class="muted small">Песни ищутся по «Исполнитель - Название», поэтому редкие треки иногда приходится добавить вручную.</p>
+    </details>` : ""}
     ${n ? `<ol class="songs">${songs.map((s, i) => `
       <li class="panel song ${s.mine ? "mine" : ""} ${s.id === plCurrent ? "playing" : ""}">
         <span class="s-num">${i + 1}</span>
@@ -967,6 +976,18 @@ function renderPlaylist(msg = "", isErr = false, keep = null) {
   }));
   $("#plPrev")?.addEventListener("click", () => play(songs[(idx - 1 + n) % n].id));
   $("#plNext")?.addEventListener("click", () => play(songs[(idx + 1) % n].id));
+  // Экспорт для импорта в Яндекс Музыку: по строке «Исполнитель - Название» на песню
+  $("#plExport")?.addEventListener("click", async () => {
+    const text = songs.map((s) => s.title.replace(/\s+[—–]\s+/, " - ")).join("\n") + "\n";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    a.download = "aiict-playlist.txt";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    try { await navigator.clipboard.writeText(text); $("#plExport").textContent = "✓ Скопировано и скачано"; }
+    catch { $("#plExport").textContent = "✓ Файл скачан"; }
+    $("#plExportHelp").open = true;
+  });
   $("#plCopy")?.addEventListener("click", async () => {
     const text = songs.map((s, i) => `${i + 1}. ${s.title} — ${s.url}`).join("\n");
     try { await navigator.clipboard.writeText(text); $("#plCopy").textContent = "✓ Скопировано"; }
