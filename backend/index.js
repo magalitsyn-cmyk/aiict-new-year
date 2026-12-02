@@ -1156,22 +1156,28 @@ async function getVapid() {
 }
 const subKey = (endpoint) => crypto.createHash("sha256").update(String(endpoint)).digest("hex").slice(0, 40);
 
+// chat не передан — сохраняем прежнюю настройку (сервер хранит её, а не браузер, который мог её забыть)
 async function pushSubscribe(u, { sub, chat }) {
   if (!sub || !sub.endpoint || !sub.keys) fail(400, "Некорректная подписка");
-  await store.put({ pk: "sub", sk: subKey(sub.endpoint), uid: u.sk, sub, chat: !!chat, at: Date.now() });
-  return { ok: true };
+  const sk = subKey(sub.endpoint);
+  const old = typeof chat === "boolean" ? null : await store.get("sub", sk);
+  const on = typeof chat === "boolean" ? chat : !!(old && old.uid === u.sk && old.chat);
+  await store.put({ pk: "sub", sk, uid: u.sk, sub, chat: on, at: Date.now() });
+  return { ok: true, chat: on };
 }
 async function pushUnsubscribe(u, { endpoint }) {
   const s = await store.get("sub", subKey(endpoint));
   if (s && s.uid === u.sk) await store.del("sub", s.sk);
   return { ok: true };
 }
-async function sendPush(filter, payload) {
+// urgency "high" — иначе Android в режиме экономии откладывает доставку на часы
+async function sendPush(filter, payload, { urgency = "high" } = {}) {
   await getVapid();
   const subs = (await store.query("sub")).filter(filter);
   const results = await Promise.allSettled(subs.map((s) =>
-    webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 6 * 3600 }).catch(async (e) => {
+    webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 6 * 3600, urgency }).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await store.del("sub", s.sk);
+      else console.error("push failed", e.statusCode, String(e.body || e.message).slice(0, 200));
       throw e;
     })));
   return { sent: results.filter((r) => r.status === "fulfilled").length, total: subs.length };
@@ -1207,7 +1213,7 @@ async function dailyPush() {
     const w = (arr) => (arr.length ? arr.filter((x) => x.votes === arr[0].votes).map((x) => x.name).join(", ") : "—");
     payload.body = `Дед Мороз: ${w(t.dm)}. Снегурочка: ${w(t.sn)}.\n` + payload.body;
   }
-  return sendPush(() => true, payload);
+  return sendPush(() => true, payload, { urgency: "normal" });
 }
 
 /* ===== Администрирование ===== */

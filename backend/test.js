@@ -29,6 +29,14 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   let oleg = (await call("register", { last: "Сидоров-Белый", first: "Олег", pin: "111111" })).token;
   r = await call("register", { last: "<script>", first: "x", pin: "123123" }); assert.equal(r.status, 400);
 
+  // Push-подписка: настройка «о чате» хранится на сервере и не сбрасывается повторной привязкой
+  const psub = { endpoint: "https://push.example/abc", keys: { p256dh: "x", auth: "y" } };
+  r = await call("push.subscribe", { token: ivan, sub: psub, chat: true }); assert.equal(r.chat, true);
+  r = await call("push.subscribe", { token: ivan, sub: psub }); assert.equal(r.chat, true, "привязка без chat сохраняет настройку");
+  r = await call("push.subscribe", { token: maria, sub: psub }); assert.equal(r.chat, false, "чужая настройка не наследуется");
+  r = await call("push.subscribe", { token: ivan, sub: psub, chat: false }); assert.equal(r.chat, false);
+  await call("push.unsubscribe", { token: ivan, endpoint: psub.endpoint });
+
   // Старый аккаунт (до входа по одному PIN): находится по PIN-коду и попадает в индекс
   const salt = "00ff";
   await store.put({ pk: "user", sk: "старов|сергей", last: "Старов", first: "Сергей", salt,
