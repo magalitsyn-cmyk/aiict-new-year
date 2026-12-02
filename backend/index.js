@@ -850,6 +850,10 @@ const PHOTO_BUCKET = process.env.BUCKET || "";
 const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const PHOTOS_PER_USER = 30;
 const PHOTO_URL_TTL = 15 * 60; // секунд на загрузку
+// Файлы фото не меняются (у каждого свой случайный адрес) — браузер может хранить их в кэше сколько угодно
+const PHOTO_CACHE = "public, max-age=31536000, immutable";
+// Миниатюра для сетки альбома: photos/<id>_t.jpg (оригинал открывается по нажатию)
+const thumbKey = (id) => `photos/${id}_t.jpg`;
 // Альбомы: общий «День фотографий» (4 декабря) и «Ёлка из подручного» (10 декабря) — у каждого своё голосование.
 // Фото без поля album (загруженные до появления альбомов) относятся к общему альбому.
 // «Снежинки» (8 декабря): по одной снежинке на человека, голосование анонимное — авторов не видит никто (даже администратор), пока не подведены итоги.
@@ -866,17 +870,21 @@ const photoAlbum = (p) => albumOf(p.album);
 const rfc3986 = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
 // Подписанная ссылка (query-string SigV4, подписан только заголовок host)
-function presign({ method, host, path, expires, accessKey, secretKey, region = "ru-central1", service = "s3", date = new Date() }) {
+// headers — дополнительные подписанные заголовки (имена в нижнем регистре): браузер обязан прислать их ровно такими
+function presign({ method, host, path, expires, accessKey, secretKey, region = "ru-central1", service = "s3", date = new Date(), headers = {} }) {
+  const hdrs = { host, ...headers };
+  const names = Object.keys(hdrs).sort();
+  const signedHeaders = names.join(";");
   const amzDate = date.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   const day = amzDate.slice(0, 8);
   const scope = `${day}/${region}/${service}/aws4_request`;
   const q = {
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKey}/${scope}`,
-    "X-Amz-Date": amzDate, "X-Amz-Expires": String(expires), "X-Amz-SignedHeaders": "host",
+    "X-Amz-Date": amzDate, "X-Amz-Expires": String(expires), "X-Amz-SignedHeaders": signedHeaders,
   };
   const query = Object.keys(q).sort().map((k) => `${rfc3986(k)}=${rfc3986(q[k])}`).join("&");
   const canonPath = path.split("/").map(rfc3986).join("/");
-  const canon = [method, canonPath, query, `host:${host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const canon = [method, canonPath, query, ...names.map((h) => `${h}:${hdrs[h]}`), "", signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
   const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canon).toString("hex")].join("\n");
   const kSign = [day, region, service, "aws4_request"].reduce((k, d) => hmac(k, d), "AWS4" + secretKey);
   return `https://${host}${canonPath}?${query}&X-Amz-Signature=${hmac(kSign, toSign).toString("hex")}`;
@@ -889,6 +897,7 @@ const photoStorage = {
   signed(method, key, expires = PHOTO_URL_TTL) {
     if (this.local) return `/dev-photos/${key}`;
     return presign({ method, host: S3_HOST, path: `/${PHOTO_BUCKET}/${key}`, expires,
+      headers: method === "PUT" ? { "cache-control": PHOTO_CACHE } : {},
       accessKey: process.env.DB_ACCESS_KEY_ID, secretKey: process.env.DB_SECRET_ACCESS_KEY });
   },
   async exists(key) {
@@ -921,7 +930,7 @@ async function photoList(u, { album } = {}) {
   // Пока голоса скрыты, порядок не должен их выдавать: сортируем только по времени
   const hidden = hiddenVotes(album);
   const list = ready.map((p) => ({
-    id: p.sk, url: photoStorage.publicUrl(p.key), name: anon && p.uid !== u.sk ? null : p.name, at: p.at,
+    id: p.sk, url: photoStorage.publicUrl(p.key), thumb: p.thumb ? photoStorage.publicUrl(p.thumb) : null, name: anon && p.uid !== u.sk ? null : p.name, at: p.at,
     votes: hidden && !admin ? null : counts[p.sk] || 0,
     mine: p.uid === u.sk, canDelete: admin || (p.uid === u.sk && !closed),
   })).sort((a, b) => (hidden ? 0 : b.votes - a.votes) || b.at - a.at);
@@ -945,7 +954,7 @@ async function photoUpload(u, { type, album }) {
   const key = `photos/${id}.${ext}`;
   // Черновик: в альбом попадёт после подтверждения загрузки (photo.add)
   await store.put({ pk: "photo", sk: id, uid: u.sk, name: displayName(u), key, album, ready: false, at: Date.now() });
-  return { id, url: photoStorage.signed("PUT", key) };
+  return { id, url: photoStorage.signed("PUT", key), thumbUrl: photoStorage.signed("PUT", thumbKey(id)), cache: PHOTO_CACHE };
 }
 
 async function photoAdd(u, { id }) {
@@ -955,9 +964,26 @@ async function photoAdd(u, { id }) {
     if (!(await photoStorage.exists(p.key))) fail(400, "Файл не загрузился, попробуйте ещё раз");
     p.ready = true;
     p.at = Date.now();
+    // Миниатюра необязательна: без неё в сетке покажется оригинал
+    if (await photoStorage.exists(thumbKey(p.sk)).catch(() => false)) p.thumb = thumbKey(p.sk);
     await store.put(p);
   }
   return photoList(u, { album: p.album });
+}
+
+// Миниатюра для фото, загруженного до их появления: её готовит браузер автора или администратора.
+// Без done — ссылка для загрузки, с done — проверка, что файл на месте.
+async function photoThumb(u, { id, done }) {
+  const p = await store.get("photo", String(id || ""));
+  if (!p || !p.ready) fail(404, "Фото не найдено");
+  if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Миниатюру добавляет только автор или администратор");
+  if (p.thumb) return { ok: true };
+  const key = thumbKey(p.sk);
+  if (!done) return { url: photoStorage.signed("PUT", key), cache: PHOTO_CACHE };
+  if (!(await photoStorage.exists(key))) fail(400, "Миниатюра не загрузилась");
+  p.thumb = key;
+  await store.put(p);
+  return { ok: true };
 }
 
 async function photoVote(u, { id, album }) {
@@ -978,6 +1004,7 @@ async function photoDelete(u, { id }) {
   if (p.uid !== u.sk && !isAdmin(u)) fail(403, "Удалить фото может только автор или администратор");
   if (!isAdmin(u) && albumClosed(photoAlbum(p))) fail(403, "Голосование закрыто — фото уже не удалить");
   await photoStorage.remove(p.key);
+  await photoStorage.remove(thumbKey(p.sk));
   await store.del("photo", p.sk);
   if (p.uid !== u.sk) console.log(`admin ${u.sk}: deleted photo ${p.sk} of ${p.uid}`);
   return photoList(u, { album: p.album });
@@ -1048,7 +1075,7 @@ async function kidsUpload(u, { type }) {
   const draft = { pid, key: `kids/${pid}.${ext}`, at: Date.now() };
   // Черновик хранится рядом с текущим фото: заменит его после подтверждения загрузки (kids.add)
   await store.put({ ...(rec || { pk: "kid", sk: u.sk, ready: false }), draft });
-  return { id: pid, url: photoStorage.signed("PUT", draft.key) };
+  return { id: pid, url: photoStorage.signed("PUT", draft.key), cache: PHOTO_CACHE };
 }
 
 async function kidsAdd(u, { id }) {
@@ -1433,6 +1460,7 @@ async function route(req, ip) {
     case "photo.add": return photoAdd(u, req);
     case "photo.vote": return photoVote(u, req);
     case "photo.delete": return photoDelete(u, req);
+    case "photo.thumb": return photoThumb(u, req);
     case "kids.list": return kidsList(u);
     case "kids.upload": return kidsUpload(u, req);
     case "kids.add": return kidsAdd(u, req);
