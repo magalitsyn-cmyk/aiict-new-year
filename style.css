@@ -131,9 +131,8 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .s-top h3 { font-size: 1.25rem; line-height: 1.2; }
 .s-icon { font-size: 2.4rem; line-height: 1; flex: none; }
 .s-icon.chars img { height: 64px; }
-.s-text { font-size: .95rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-/* Карточки, где важен каждый пункт условий (full: true в data.js), показываются без обрезки */
-.s-text.full { -webkit-line-clamp: unset; display: block; }
+/* Условия дня показываются целиком, без обрезки */
+.s-text { font-size: .95rem; }
 .s-prep { background: rgba(124, 196, 255, .1); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
 .s-prep b { color: var(--accent); }
 .s-next { font-size: .85rem; border-top: 1px dashed var(--line); padding-top: 8px; }
@@ -258,7 +257,6 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   .carousel { margin: 0; padding-inline: 0; }
   .slide { width: 360px; opacity: .75; transform: none; }
   .slide.active { opacity: 1; }
-  .s-text { -webkit-line-clamp: 5; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
   .t-progress { grid-column: auto; } /* 11 разделов + прогресс = ровно 3 × 4 */
 }

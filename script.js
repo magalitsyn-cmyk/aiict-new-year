@@ -358,7 +358,7 @@ function slideHtml(day) {
       aria-label="${day.d} декабря: ${esc(day.title)}">
     <p class="s-label"><span class="pill">${STATE_LABEL[st]}</span> ${dayLong(day)}</p>
     <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
-    <p class="s-text${day.full ? " full" : ""}">${esc(day.text)}</p>
+    <p class="s-text">${esc(day.text)}</p>
     ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
     ${mailStatusHtml(day)}
     ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
