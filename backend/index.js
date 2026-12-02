@@ -1142,7 +1142,10 @@ async function chatSend(u, { text, replyTo }) {
   const ts = Date.now();
   const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: displayName(u), text: t, ts, ...(reply ? { reply } : {}) };
   await store.put(m);
-  await sendPush((s) => s.chat && s.uid !== u.sk, { title: `💬 ${m.name}${reply ? ` → ${reply.name}` : ""}`, body: t.slice(0, 140), tag: "chat", url: SITE + "#chat" });
+  // Сообщение уже сохранено: уведомления — по возможности. Медленный или упавший push-сервис
+  // не должен превращать отправку в «ошибку сервера» (человек повторит — и появится дубль)
+  await withDeadline(sendPush((s) => s.chat && s.uid !== u.sk, { title: `💬 ${m.name}${reply ? ` → ${reply.name}` : ""}`, body: t.slice(0, 140), tag: "chat", url: SITE + "#chat" }), PUSH_DEADLINE)
+    .catch((e) => console.error("chat push failed", e && e.message));
   return { message: msgOut(m) };
 }
 
@@ -1206,12 +1209,18 @@ async function pushUnsubscribe(u, { endpoint }) {
   if (s && s.uid === u.sk) await store.del("sub", s.sk);
   return { ok: true };
 }
+// Не ждать дольше ms: ответ пользователю важнее, чем дождаться всех push-сервисов
+const PUSH_DEADLINE = 4000;
+function withDeadline(p, ms) {
+  let t;
+  return Promise.race([p, new Promise((res) => { t = setTimeout(() => res({ timeout: true }), ms); })]).finally(() => clearTimeout(t));
+}
 // urgency "high" — иначе Android в режиме экономии откладывает доставку на часы
 async function sendPush(filter, payload, { urgency = "high" } = {}) {
   await getVapid();
   const subs = (await store.query("sub")).filter(filter);
   const results = await Promise.allSettled(subs.map((s) =>
-    webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 6 * 3600, urgency }).catch(async (e) => {
+    webpush.sendNotification(s.sub, JSON.stringify(payload), { TTL: 6 * 3600, urgency, timeout: 8000 }).catch(async (e) => {
       if (e.statusCode === 404 || e.statusCode === 410) await store.del("sub", s.sk);
       else console.error("push failed", e.statusCode, String(e.body || e.message).slice(0, 200));
       throw e;

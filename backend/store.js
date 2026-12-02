@@ -26,8 +26,11 @@ function ydbStore() {
   const { DynamoDBClient } = require("@aws-sdk/client-dynamodb");
   const { DynamoDBDocumentClient, GetCommand, PutCommand, DeleteCommand, QueryCommand } = require("@aws-sdk/lib-dynamodb");
   const TableName = process.env.TABLE || "aiict";
+  // Serverless YDB при всплеске запросов (все в чате опрашивают его каждые 4 с) отвечает
+  // «throttled/overloaded» — повторяем с нарастающей паузой, а не отдаём «ошибку сервера»
   const db = DynamoDBDocumentClient.from(new DynamoDBClient({
     region: "ru-central1",
+    maxAttempts: 6,
     endpoint: process.env.DOCAPI_ENDPOINT,
     credentials: { accessKeyId: process.env.DB_ACCESS_KEY_ID, secretAccessKey: process.env.DB_SECRET_ACCESS_KEY },
   }), { marshallOptions: { removeUndefinedValues: true } });

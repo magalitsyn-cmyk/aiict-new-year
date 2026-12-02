@@ -2097,8 +2097,18 @@ $("#chatForm").addEventListener("submit", async (e) => {
   if (!text) return;
   const btn = $("#chatForm .send");
   btn.disabled = true;
+  const sentAt = Date.now();
   try {
-    await api("chat.send", { text, ...(chatReply ? { replyTo: chatReply.id } : {}) });
+    try {
+      await api("chat.send", { text, ...(chatReply ? { replyTo: chatReply.id } : {}) });
+    } catch (x) {
+      // Ответ мог не дойти, хотя сообщение сохранено: проверяем чат, прежде чем пугать ошибкой
+      if (x.status && x.status < 500) throw x;
+      for (let i = 0; chatBusy && i < 50; i++) await new Promise((r) => setTimeout(r, 200));
+      await fetchChat();
+      const mine = (m) => m.uid === session?.user?.id && m.text === text && m.ts > sentAt - 60000;
+      if (!chatMsgs.some(mine)) throw new ApiError(x.status ? "Сервер не ответил, сообщение не отправлено. Попробуйте ещё раз" : x.message, x.status);
+    }
     chatInput.value = "";
     setReply(null);
     closeEmoji();
