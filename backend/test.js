@@ -307,35 +307,60 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
-  // Доска итогов: стикеры, анонимность, хлопки, лимит и модерация
-  r = await call("board.list", { token: ivan }); assert.equal(r.stickers.length, 0); assert.equal(r.max, 5);
+  // Доска итогов: стикеры всегда анонимные, 3 хлопка на человека, кубок и автор победителя в день итогов
+  r = await call("board.list", { token: ivan }); assert.equal(r.stickers.length, 0); assert.equal(r.max, 5); assert.equal(r.clapMax, 3);
   r = await call("board.add", { token: ivan, text: " " }); assert.equal(r.status, 400, "пустой стикер");
   r = await call("board.add", { token: ivan, text: "x".repeat(301) }); assert.equal(r.status, 400, "слишком длинный");
-  r = await call("board.add", { token: ivan, text: "Запустили сервис распознавания", color: "green" });
-  assert.equal(r.stickers[0].from, "Иванов Иван"); assert.equal(r.stickers[0].color, "green"); assert.equal(r.mine, 1);
-  r = await call("board.add", { token: maria, text: "Тайно выучила японский", anon: true, color: "hacker" });
+  r = await call("board.add", { token: ivan, text: "Запустили сервис распознавания", color: "green", anon: false });
+  assert.equal(r.stickers[0].from, undefined, "подписи нет даже по просьбе"); assert.equal(r.stickers[0].color, "green"); assert.equal(r.mine, 1);
+  r = await call("board.add", { token: maria, text: "Тайно выучила японский", color: "hacker" });
   const anonSt = r.stickers.find((s) => s.text.includes("японский"));
-  assert.equal(anonSt.from, null); assert.equal(anonSt.color, "yellow"); assert.equal(r.authors, 2);
+  assert.equal(anonSt.color, "yellow"); assert.equal(r.authors, 2);
   r = await call("board.list", { token: oleg });
-  assert.ok(!JSON.stringify(r).match(/Петрова|петрова|Мария|uid|"at"/), "анонимный стикер не выдаёт автора");
+  assert.ok(!JSON.stringify(r).match(/Петрова|петрова|Мария|Иванов|uid|"at"/), "стикеры не выдают автора");
   assert.ok(r.stickers.every((s) => !s.mine && !s.canDelete));
   r = await call("board.clap", { token: oleg, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1);
-  assert.equal(r.stickers.find((s) => s.id === anonSt.id).clapped, true);
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).clapped, true); assert.equal(r.clapsUsed, 1);
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).winner, true, "кубок у лидера");
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).from, undefined, "до итогов автор скрыт");
   r = await call("board.clap", { token: ivan, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 2);
   r = await call("board.clap", { token: oleg, id: anonSt.id }); assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1, "повторный хлопок снимает");
   r = await call("board.clap", { token: maria, id: anonSt.id }); assert.equal(r.status, 400, "себе не хлопают");
   r = await call("board.edit", { token: oleg, id: anonSt.id, text: "Взлом" }); assert.equal(r.status, 403, "чужой не изменить");
   r = await call("board.delete", { token: oleg, id: anonSt.id }); assert.equal(r.status, 403, "чужой не снять");
   r = await call("board.edit", { token: maria, id: anonSt.id, text: "Выучила японский", anon: false, color: "pink" });
-  assert.equal(r.stickers.find((s) => s.id === anonSt.id).from, "Петрова Мария", "подпись можно включить");
+  assert.equal(r.stickers.find((s) => s.id === anonSt.id).from, undefined, "подпись не включить");
   assert.equal(r.stickers.find((s) => s.id === anonSt.id).claps, 1, "хлопки сохраняются при правке");
   for (let i = 0; i < 4; i++) r = await call("board.add", { token: ivan, text: `Успех ${i}` });
   assert.equal(r.mine, 5);
   r = await call("board.add", { token: ivan, text: "Шестой" }); assert.equal(r.status, 400, "не больше 5");
+  // Лимит хлопков: у Олега 3 хлопка, четвёртый — только после снятия одного
+  r = await call("board.list", { token: ivan });
+  const ivIds = r.stickers.filter((s) => s.text.startsWith("Успех")).map((s) => s.id);
+  for (const id of ivIds.slice(0, 3)) r = await call("board.clap", { token: oleg, id });
+  assert.equal(r.clapsUsed, 3);
+  r = await call("board.clap", { token: oleg, id: ivIds[3] }); assert.equal(r.status, 400, "не больше 3 хлопков");
+  r = await call("board.clap", { token: oleg, id: ivIds[0] }); assert.equal(r.clapsUsed, 2, "хлопок снят");
+  r = await call("board.clap", { token: oleg, id: ivIds[3] }); assert.equal(r.clapsUsed, 3, "хлопок перенесён");
+  // Сейчас у японского и трёх стикеров Ивана по 1 хлопку — ничья, кубки у всех лидеров. Мария добавляет хлопок — лидер один
+  r = await call("board.clap", { token: maria, id: ivIds[1] });
+  assert.deepEqual(r.stickers.filter((s) => s.winner).map((s) => s.id), [ivIds[1]], "кубок у единственного лидера");
   r = await ac("board.list", { token: admin }); assert.ok(r.stickers.every((s) => s.canDelete), "админ может снять любой");
+  assert.ok(!JSON.stringify(r).match(/Иванов|Петрова/), "админ тоже не видит авторов до итогов");
+  // День итогов: автор победителя открыт, остальные анонимны, доска замирает
+  {
+    const prev = process.env.NOW_OVERRIDE;
+    process.env.NOW_OVERRIDE = "2026-12-28T21:00:00Z";
+    r = await call("board.list", { token: oleg }); assert.equal(r.revealed, true);
+    assert.equal(r.stickers.find((s) => s.winner).from, "Иванов Иван", "автор победителя открыт");
+    assert.ok(r.stickers.filter((s) => !s.winner).every((s) => s.from === undefined), "остальные анонимны");
+    r = await call("board.clap", { token: ivan, id: anonSt.id }); assert.equal(r.status, 403, "после итогов не хлопают");
+    r = await call("board.add", { token: oleg, text: "Опоздал" }); assert.equal(r.status, 403, "после итогов не клеят");
+    r = await call("board.delete", { token: ivan, id: ivIds[1] }); assert.equal(r.status, 403, "после итогов не снимают");
+    if (prev === undefined) delete process.env.NOW_OVERRIDE; else process.env.NOW_OVERRIDE = prev;
+  }
   r = await ac("board.delete", { token: admin, id: anonSt.id }); assert.ok(!r.stickers.some((s) => s.id === anonSt.id));
-  const ivSt = (await call("board.list", { token: ivan })).stickers.find((s) => s.text === "Успех 0");
-  r = await call("board.delete", { token: ivan, id: ivSt.id }); assert.equal(r.mine, 4);
+  r = await call("board.delete", { token: ivan, id: ivIds[2] }); assert.equal(r.mine, 4);
   const tmp2 = (await ac("register", { last: "Стикерный", first: "Тест", pin: "919191" })).token;
   await call("board.add", { token: tmp2, text: "Уйду со стикером" });
   await ac("admin.delete", { token: admin, id: "стикерный|тест" });

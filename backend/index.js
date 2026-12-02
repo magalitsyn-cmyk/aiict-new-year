@@ -519,20 +519,29 @@ async function letterDelete(u, { id } = {}) {
 }
 
 /* ===== Доска итогов: стикеры «Чем я горжусь в 2026 году» ===== */
-// Запись sticker, sk = время + случайный хвост. Стикеры видят все сразу; подпись — по желанию автора.
-// У анонимного стикера наружу не уходит ничего, что указывает на автора (ни id, ни имя, ни время).
-// Хлопки 👏 — множество id пользователей, наружу — только число и «хлопнул ли я».
-const STICKER_MAX = 5, STICKER_LEN = 300;
+// Запись sticker, sk = время + случайный хвост. Стикеры видят все сразу, но все они анонимные: наружу не уходит
+// ничего, что указывает на автора (ни id, ни имя, ни время) — даже администратору.
+// Хлопки 👏 — множество id пользователей, наружу — только число и «хлопнул ли я». Каждый может похлопать
+// не больше чем BOARD_CLAPS чужим стикерам. На стикере с наибольшим числом хлопков — кубок 🏆; в 00:00 по Москве
+// BOARD_RESULTS_DAY открывается имя его автора (при ничьей — всех лидеров), а доска замирает.
+const STICKER_MAX = 5, STICKER_LEN = 300, BOARD_CLAPS = 3;
 const STICKER_COLORS = ["yellow", "pink", "green", "blue", "orange", "violet"];
-const stickerOut = (s, u) => {
-  const claps = s.claps || [];
-  return { id: s.sk, text: s.text, color: s.color, from: s.anon ? null : s.name, mine: s.uid === u.sk,
-    claps: claps.length, clapped: claps.includes(u.sk), ...(s.uid === u.sk || isAdmin(u) ? { canDelete: true } : {}) };
-};
+const BOARD_RESULTS_AT = Date.UTC(D.YEAR, 11, D.BOARD_RESULTS_DAY) - MSK;
+const boardRevealed = () => now().getTime() >= BOARD_RESULTS_AT;
+const clapCount = (s) => (s.claps || []).length;
 async function boardList(u) {
   const all = await store.query("sticker", { desc: true });
-  return { stickers: all.map((s) => stickerOut(s, u)), max: STICKER_MAX, mine: all.filter((s) => s.uid === u.sk).length,
-    authors: new Set(all.map((s) => s.uid)).size };
+  const top = Math.max(0, ...all.map(clapCount));
+  const revealed = boardRevealed();
+  const stickers = all.map((s) => {
+    const claps = s.claps || [], winner = top > 0 && claps.length === top;
+    return { id: s.sk, text: s.text, color: s.color, mine: s.uid === u.sk, claps: claps.length, clapped: claps.includes(u.sk),
+      ...(winner ? { winner: true } : {}), ...(winner && revealed ? { from: s.name } : {}),
+      ...((s.uid === u.sk && !revealed) || isAdmin(u) ? { canDelete: true } : {}) };
+  });
+  return { stickers, max: STICKER_MAX, mine: all.filter((s) => s.uid === u.sk).length, authors: new Set(all.map((s) => s.uid)).size,
+    clapMax: BOARD_CLAPS, clapsUsed: all.filter((s) => (s.claps || []).includes(u.sk)).length,
+    revealed, resultsAt: BOARD_RESULTS_AT };
 }
 function cleanSticker({ text, color }) {
   const t = String(text || "").trim().replace(/\n{3,}/g, "\n\n");
@@ -540,13 +549,15 @@ function cleanSticker({ text, color }) {
   if (t.length > STICKER_LEN) fail(400, `Стикер длиннее ${STICKER_LEN} символов`);
   return { text: t, color: STICKER_COLORS.includes(color) ? color : STICKER_COLORS[0] };
 }
+const boardLocked = () => { if (boardRevealed()) fail(403, "Итоги доски уже подведены: стикеры и хлопки больше не меняются"); };
 async function boardAdd(u, req) {
+  boardLocked();
   const { text, color } = cleanSticker(req);
   const mine = (await store.query("sticker")).filter((s) => s.uid === u.sk).length;
   if (mine >= STICKER_MAX) fail(400, `Можно повесить не больше ${STICKER_MAX} стикеров`);
   const ts = Date.now();
   await store.put({ pk: "sticker", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`,
-    uid: u.sk, name: displayName(u), text, color, anon: !!req.anon, at: ts, claps: [] });
+    uid: u.sk, name: displayName(u), text, color, at: ts, claps: [] });
   return boardList(u);
 }
 async function ownSticker(u, id) {
@@ -555,24 +566,32 @@ async function ownSticker(u, id) {
   return s;
 }
 async function boardEdit(u, req) {
+  boardLocked();
   const s = await ownSticker(u, req.id);
   if (s.uid !== u.sk) fail(403, "Изменить стикер может только автор");
   const { text, color } = cleanSticker(req);
-  await store.put({ ...s, text, color, anon: !!req.anon, name: displayName(u) });
+  await store.put({ ...s, text, color, name: displayName(u) });
   return boardList(u);
 }
 async function boardDelete(u, { id }) {
   const s = await ownSticker(u, id);
   if (s.uid !== u.sk && !isAdmin(u)) fail(403, "Снять стикер может только автор или администратор");
+  if (!isAdmin(u)) boardLocked();
   await store.del("sticker", s.sk);
   if (s.uid !== u.sk) console.log(`admin ${u.sk}: deleted sticker ${s.sk}`);
   return boardList(u);
 }
 async function boardClap(u, { id }) {
+  boardLocked();
   const s = await ownSticker(u, id);
   if (s.uid === u.sk) fail(400, "Своему стикеру хлопать нельзя");
   const claps = new Set(s.claps || []);
-  if (claps.has(u.sk)) claps.delete(u.sk); else claps.add(u.sk);
+  if (claps.has(u.sk)) claps.delete(u.sk);
+  else {
+    const used = (await store.query("sticker")).filter((x) => (x.claps || []).includes(u.sk)).length;
+    if (used >= BOARD_CLAPS) fail(400, `Похлопать можно только ${BOARD_CLAPS} стикерам. Снимите хлопок с другого, чтобы отдать его этому`);
+    claps.add(u.sk);
+  }
   await store.put({ ...s, claps: [...claps] });
   return boardList(u);
 }
