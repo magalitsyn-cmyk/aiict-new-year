@@ -429,7 +429,7 @@ function renderTiles() {
   if (dartsState) {
     const d = dartsState, me = d.rows.find((r) => r.me), lead = d.rows[0];
     set("#tDarts", me?.score != null ? `Ваш результат: ${me.score} · ${me.place} место`
-      : lead?.score != null ? `Лидер: ${lead.name} · ${lead.score}` : `${DARTS_DAY} декабря · ${DARTS_THROWS} бросков · реальный приз`);
+      : lead?.score != null ? `Лидер: ${lead.name} · ${lead.score}` : `${DARTS_DAY} декабря · каб. 331 · ${DARTS_THROWS} бросков`);
   }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
@@ -835,7 +835,8 @@ async function loadDarts() {
 function renderDarts() {
   const d = dartsState, body = $("#dartsBody");
   $("#dartsRules").innerHTML = `<li>Турнир — <b>${DARTS_DAY} декабря</b>. У каждого участника <b>${DARTS_THROWS} бросков</b>, очки за все броски складываются.</li>
-    <li>Побеждает тот, кто наберёт больше всех очков. Победителя ждёт <b>реальный приз</b> 🎁</li>
+    <li>Бросать можно в любое время в течение дня в <b>кабинете 331</b>.</li>
+    <li>Побеждает тот, кто наберёт больше всех очков: ему достаётся титул «Снайпер года» и <b>вкусный приз для меткости</b> 🍫</li>
     <li>Результаты заносит администратор — они сразу появляются в таблице.</li>`;
   const total = d.rows.length;
   $("#dartsInfo").textContent = `В таблице ${total} ${plural(total, ["участник", "участника", "участников"])} — все, кто зарегистрирован в приложении. Сыграли: ${d.played}.`;
