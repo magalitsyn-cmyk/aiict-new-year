@@ -1987,7 +1987,10 @@ async function disablePush(silent) {
 async function refreshPushBinding() {
   if (!pushSupported || Notification.permission !== "granted") return;
   const sub = await currentSub().catch(() => null);
-  if (sub) api("push.subscribe", { sub: sub.toJSON(), chat: store.get("aiict-push-chat", false) }).catch(() => {});
+  if (!sub) return;
+  // Настройку «о чате» берём с сервера: локальное хранилище могло очиститься
+  const r = await api("push.subscribe", { sub: sub.toJSON() }).catch(() => null);
+  if (r && typeof r.chat === "boolean") { store.set("aiict-push-chat", r.chat); const cb = $("#pushChat"); if (cb) cb.checked = r.chat; }
 }
 $("#pinForm").addEventListener("submit", async (e) => {
   e.preventDefault();

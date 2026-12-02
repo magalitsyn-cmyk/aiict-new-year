@@ -30,7 +30,8 @@ self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || "Центр ИИЦТ", {
-    body: d.body || "", tag: d.tag, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
+    // renotify: новое сообщение с тем же tag звенит снова, а не тихо подменяет прежнее
+    body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "icons/icon-192.png", badge: "icons/icon-192.png",
     data: { url: d.url || "./" },
   }));
 });
