@@ -305,7 +305,7 @@ function showView(v) {
   if (v === "darts") loadDarts();
   if (v === "mail") loadMail();
   if (v === "kompl") loadKompl();
-  if (v === "chat") openChat();
+  if (v === "chat") { openChat(); fitChat(); }
   if (v === "profile") { renderProfile(); renderBio(); }
   if (v === "admin") loadAdmin();
   if (v === "calendar") { loadTiles(); requestAnimationFrame(() => goToDay(calActive, false)); }
@@ -1898,6 +1898,19 @@ document.addEventListener("click", (e) => {
   // Перерисованная кнопка вкладки уже не в документе — такой клик не считается «мимо панели»
   if (!$("#emojiPanel").hidden && e.target.isConnected && !e.target.closest("#emojiPanel, #emojiBtn, .ma-more")) closeEmoji();
 });
+// Высота чата = видимая часть экрана ниже шапки (шапка бывает разной высоты: меню в 1–2 строки,
+// плашка пользователя), минус нижняя панель на телефоне — чтобы строка ввода всегда была видна.
+function fitChat() {
+  if (currentView !== "chat") return;
+  const box = $(".chat");
+  const vh = window.visualViewport ? visualViewport.height : innerHeight;
+  const top = box.getBoundingClientRect().top + scrollY;
+  const bar = $(".tabbar");
+  const barH = bar && getComputedStyle(bar).display !== "none" ? bar.offsetHeight : 0;
+  box.style.height = Math.max(320, Math.floor(vh - top - barH - 16)) + "px";
+}
+addEventListener("resize", fitChat);
+window.visualViewport?.addEventListener("resize", fitChat);
 chatInput.addEventListener("input", () => {
   chatInput.style.height = "auto";
   chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";
