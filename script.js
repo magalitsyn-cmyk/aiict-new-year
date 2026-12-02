@@ -1,6 +1,6 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_HOUR, QUIZ_DAY, QUIZ_END_HOUR, KOMPL_DAY,
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
   RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
   ALBUM_RESULTS } = window.AIICT;
@@ -448,7 +448,7 @@ function renderTiles() {
   if (kidsState) {
     const k = kidsState;
     set("#tKids", k.phase === "upload" ? (k.mine ? `Ваше фото загружено ✓ · всего ${k.count}` : `Загрузите детское фото · уже ${k.count}`)
-      : k.phase === "guess" ? `Угадайте, кто это · ответы в ${KIDS_REVEAL_HOUR}:00` : "🏆 Ответы открыты",
+      : k.phase === "guess" ? `Угадайте, кто это · ответы в ${KIDS_REVEAL_TIME}` : "🏆 Ответы открыты",
       k.phase === "upload" ? !k.mine : k.phase === "guess" && k.photos.some((p) => !p.mine && !p.guess));
   }
   if (quizState) {
@@ -456,7 +456,7 @@ function renderTiles() {
     const me = q.board.find((r) => r.me);
     set("#tQuiz", q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me ? ` · ${me.place} место` : ""}`
       : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
-      : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_HOUR}:00`, q.state === "open" && q.status !== "done");
+      : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_TIME}`, q.state === "open" && q.status !== "done");
   }
   if (rhymeState) {
     const r = rhymeState;
@@ -586,7 +586,7 @@ function downloadIcs(days, name) {
 }
 
 /* ===== Викторина «Новый год по всему миру» ===== */
-$("#quizDates").textContent = `Только ${QUIZ_DAY} декабря, до ${QUIZ_END_HOUR}:00 (по Москве). В ${QUIZ_END_HOUR}:00 выбираем победителя! Пройти можно один раз.`;
+$("#quizDates").textContent = `Только ${QUIZ_DAY} декабря, до ${QUIZ_END_TIME} (по Москве). В ${QUIZ_END_TIME} выбираем победителя! Пройти можно один раз.`;
 let quizState = null;
 let quizTimer = null;
 let quizBusy = false;
@@ -639,7 +639,7 @@ function renderQuiz(msg = "", isErr = false) {
     return;
   }
   if (r.status === "new" && r.state === "closed") {
-    body.innerHTML = `<p class="center">Викторина завершена, итоги подведены в ${QUIZ_END_HOUR}:00.</p>${quizBoardHtml(r)}`;
+    body.innerHTML = `<p class="center">Викторина завершена, итоги подведены в ${QUIZ_END_TIME}.</p>${quizBoardHtml(r)}`;
     return;
   }
   if (r.status === "new") {
@@ -649,7 +649,7 @@ function renderQuiz(msg = "", isErr = false) {
           <li>10 вопросов, у каждого свои. Часть вопросов с картинками.</li>
           <li>На каждый вопрос <b>${Math.round(r.limit / 1000)} секунд</b>. Не успели — ответ не засчитывается.</li>
           <li>Пройти викторину можно <b>только один раз</b>, начать заново нельзя.</li>
-          <li>Начать можно <b>до ${QUIZ_END_HOUR}:00</b>. В ${QUIZ_END_HOUR}:00 подводим итоги и выбираем победителя.</li>
+          <li>Начать можно <b>до ${QUIZ_END_TIME}</b>. В ${QUIZ_END_TIME} подводим итоги и выбираем победителя.</li>
           <li>Побеждает тот, у кого больше правильных ответов, а при равенстве — кто ответил быстрее.</li>
         </ul>
         <div class="qhonest">🤝 <b>Честная игра:</b> не пользуйтесь интернетом, поисковиками, нейросетями и подсказками коллег.
@@ -1318,7 +1318,7 @@ function renderKids(msg = "", isErr = false) {
   $("#kidsInfo").textContent = r.phase === "upload"
     ? `Загружено ${cnt}. Фото откроются всем ${KIDS_DAY} декабря в 00:00.`
     : r.phase === "guess"
-      ? `Фото открыты: ${cnt}. Ответы откроются в ${KIDS_REVEAL_HOUR}:00 — через ${kidsLeft(r, r.revealAt)}.`
+      ? `Фото открыты: ${cnt}. Ответы откроются в ${KIDS_REVEAL_TIME} — через ${kidsLeft(r, r.revealAt)}.`
       : `Ответы открыты! В игре было ${cnt}.`;
   const canUpload = r.phase === "upload" || (r.phase === "guess" && !r.mine);
   const canDelete = r.phase === "upload" && r.mine;

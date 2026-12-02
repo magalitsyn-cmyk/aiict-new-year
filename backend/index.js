@@ -17,9 +17,11 @@ const RESULTS_AT = Date.UTC(D.YEAR, 11, D.VOTE_RESULTS_DAY) - MSK;
 const voteOpen = () => now().getTime() < RESULTS_AT;
 const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
 const lettersOpen = () => now().getTime() >= LETTERS_AT;
-// Викторина открыта в QUIZ_DAY с 00:00 до QUIZ_END_HOUR:00 по Москве (начатую можно доиграть)
+// «ЧЧ:ММ» → миллисекунды от начала суток
+const hmMs = (hm) => { const [h, m] = hm.split(":").map(Number); return (h * 60 + m) * 60e3; };
+// Викторина открыта в QUIZ_DAY с 00:00 до QUIZ_END_TIME по Москве (начатую можно доиграть)
 const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
-const QUIZ_TO = Date.UTC(D.YEAR, 11, D.QUIZ_DAY, D.QUIZ_END_HOUR) - MSK;
+const QUIZ_TO = QUIZ_FROM + hmMs(D.QUIZ_END_TIME);
 
 // «Оскар отдела»: голосуем с 00:00 OSCAR_DAY до 00:00 OSCAR_RESULTS_DAY по Москве, затем итоги видят все
 const OSCAR_FROM = Date.UTC(D.YEAR, 11, D.OSCAR_DAY) - MSK;
@@ -1049,7 +1051,7 @@ async function photoDelete(u, { id }) {
 // Догадки (kidguess, sk = id пользователя) — { pid: id предполагаемого владельца }, их можно менять до KIDS_REVEAL_AT.
 // В KIDS_REVEAL_AT открываются владельцы, верные догадки и таблица лучших угадчиков.
 const KIDS_OPEN_AT = Date.UTC(D.YEAR, 11, D.KIDS_DAY) - MSK;
-const KIDS_REVEAL_AT = KIDS_OPEN_AT + D.KIDS_REVEAL_HOUR * 3600e3;
+const KIDS_REVEAL_AT = KIDS_OPEN_AT + hmMs(D.KIDS_REVEAL_TIME);
 const kidsPhase = () => { const t = now().getTime(); return t < KIDS_OPEN_AT ? "upload" : t < KIDS_REVEAL_AT ? "guess" : "reveal"; };
 
 async function kidsList(u) {
