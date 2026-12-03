@@ -42,6 +42,7 @@
       <a href="#darts" data-view="darts" data-api>🎯 Дартс</a>
       <a href="#mail" data-view="mail" data-api>✉️ Ящик</a>
       <a href="#kompl" data-view="kompl" data-api>💌 Комплименты</a>
+      <a href="#budget" data-view="budget" data-api>💰 Бюджет</a>
       <a href="#chat" data-view="chat" data-api>💬 Чат <i class="badge" hidden></i></a>
       <a href="#admin" data-view="admin" data-admin hidden>🛠️ Пользователи</a>
     </nav>
@@ -95,6 +96,7 @@
         <a class="tile t-darts" href="#darts" data-api><span class="t-ico">🎯</span><b>Турнир по дартсу</b><small id="tDarts">20 бросков · кабинет 331</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
         <a class="tile t-kompl" href="#kompl" data-api><span class="t-ico">💌</span><b>Комплименты</b><small id="tKompl">Комплимент по жребию</small></a>
+        <a class="tile t-budget" href="#budget" data-api><span class="t-ico">💰</span><b>Бюджет</b><small id="tBudget">Общие траты на праздник</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
         <div class="tile t-progress">
           <span class="t-ico">⭐</span><b>Мой декабрь</b><small id="progressText"></small>
@@ -291,6 +293,18 @@
         <p class="muted" id="komplInfo"></p>
       </section>
       <div id="komplBody"></div>
+    </div>
+  </div>
+
+  <!-- Бюджет праздника -->
+  <div class="view" id="view-budget" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <h2 class="view-title">💰 Бюджет праздника</h2>
+        <p>Купили что-то для праздника — внесите сюда <b>сумму и что купили</b>. Все траты и общую сумму видят все участники.</p>
+        <p class="muted small">Как делить расходы, решим позже. Свою запись можно исправить или удалить.</p>
+      </section>
+      <div id="budgetBody"></div>
     </div>
   </div>
 
