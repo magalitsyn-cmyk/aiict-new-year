@@ -603,6 +603,122 @@ async function boardClap(u, { id }) {
   return boardList(u);
 }
 
+/* ===== «Новогодний стол» к финалу ===== */
+// Запись feast, sk = время + хвост: { kind: "cook" | "buy", title, cat (блюдо), qty, note, uid/name (кто добавил,
+// у стартовых позиций — null), taker/takerName (кто готовит или покупает), done (покупка куплена) }.
+// «Сделаю сам» — кто какое блюдо приносит; блюдо без хозяина — свободный слот «Кто возьмёт?».
+// «Нужно купить» — нужно → беру (имя) → куплено. Править и удалять позицию может тот, кто её добавил, или администратор;
+// отказаться от взятой — тот, кто взял. В FEAST_LOCK дня финала список замирает (администратор может править и позже).
+const FEAST_CAT_IDS = new Set(D.FEAST_CATS.map((c) => c.id));
+const FEAST_LOCK_AT = Date.UTC(D.YEAR, 11, D.FEAST_DAY) - MSK + hmMs(D.FEAST_LOCK);
+const feastLocked = () => now().getTime() >= FEAST_LOCK_AT;
+const FEAST_MAX = 300, FEAST_PER_USER = 20;
+// Стартовый список кладём один раз: удалённую администратором позицию не возвращаем
+async function feastSeed() {
+  if (await store.get("config", "feastseed")) return;
+  await Promise.all(D.FEAST_SEED.map((x, i) => store.put({ pk: "feast", sk: `0000000000000-s${String(i).padStart(2, "0")}`,
+    kind: x.kind, title: x.title, cat: x.cat || null, qty: x.qty || "", note: "", uid: null, name: null, at: 0 }, { ifNotExists: true })
+    .catch((e) => { if (e.code !== "EXISTS") throw e; })));
+  await store.put({ pk: "config", sk: "feastseed", at: Date.now() });
+}
+const feastCanEdit = (u, x) => isAdmin(u) || (!feastLocked() && !!x.uid && x.uid === u.sk);
+async function feastGet(u) {
+  await feastSeed();
+  const all = await store.query("feast");
+  const items = all.map((x) => ({ id: x.sk, kind: x.kind, title: x.title, cat: x.cat || null, qty: x.qty || "", note: x.note || "",
+    by: x.name || null, mine: !!x.uid && x.uid === u.sk, taker: x.takerName || null, takenByMe: x.taker === u.sk, done: !!x.done,
+    ...(feastCanEdit(u, x) ? { canEdit: true } : {}) }));
+  const buy = all.filter((x) => x.kind === "buy"), cook = all.filter((x) => x.kind === "cook");
+  return { items, locked: feastLocked(), lockAt: FEAST_LOCK_AT, admin: isAdmin(u) || undefined,
+    stats: { cook: cook.length, cookFree: cook.filter((x) => !x.taker).length, buy: buy.length, bought: buy.filter((x) => x.done).length,
+      buyFree: buy.filter((x) => !x.taker).length },
+    my: all.filter((x) => x.taker === u.sk).map((x) => ({ kind: x.kind, title: x.title, qty: x.qty || "", done: !!x.done })) };
+}
+function cleanFeast({ kind, title, cat, qty, note }, prev) {
+  const k = prev ? prev.kind : kind;
+  if (k !== "cook" && k !== "buy") fail(400, "Выберите раздел: «Сделаю сам» или «Нужно купить»");
+  const t = String(title || "").trim().replace(/\s+/g, " ");
+  if (t.length < 2) fail(400, k === "cook" ? "Напишите, какое блюдо" : "Напишите, что купить");
+  if (t.length > 80) fail(400, "Слишком длинное название (до 80 символов)");
+  const q = String(qty || "").trim().replace(/\s+/g, " ").slice(0, 40);
+  const n = String(note || "").trim().replace(/\s+/g, " ").slice(0, 120);
+  const c = k === "cook" ? (FEAST_CAT_IDS.has(cat) ? cat : D.FEAST_CATS[0].id) : null;
+  return { kind: k, title: t, qty: q, note: n, cat: c };
+}
+function feastOpenOrFail(u) {
+  if (feastLocked() && !isAdmin(u)) fail(403, "Список стола уже закрыт: финал начался");
+}
+async function feastItem(id) {
+  const x = await store.get("feast", String(id || ""));
+  if (!x) fail(404, "Позиция не найдена — возможно, её уже удалили");
+  return x;
+}
+async function feastAdd(u, req) {
+  feastOpenOrFail(u);
+  const data = cleanFeast(req);
+  const all = await store.query("feast");
+  if (all.length >= FEAST_MAX) fail(400, "Список и так огромный — хватит на всех!");
+  if (!isAdmin(u) && all.filter((x) => x.uid === u.sk).length >= FEAST_PER_USER) fail(400, `Можно добавить не больше ${FEAST_PER_USER} позиций`);
+  const ts = Date.now();
+  // Своё блюдо по умолчанию готовит сам автор; take: false — просто слот «Кто возьмёт?». Покупку автор берёт, только если сам отметил
+  const take = data.kind === "cook" ? req.take !== false : req.take === true;
+  await store.put({ pk: "feast", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, ...data,
+    uid: u.sk, name: displayName(u), at: ts, ...(take ? { taker: u.sk, takerName: displayName(u) } : {}) });
+  return feastGet(u);
+}
+async function feastEdit(u, req) {
+  feastOpenOrFail(u);
+  const x = await feastItem(req.id);
+  if (!feastCanEdit(u, x)) fail(403, "Изменить позицию может только тот, кто её добавил");
+  await store.put({ ...x, ...cleanFeast(req, x) });
+  return feastGet(u);
+}
+async function feastDelete(u, { id }) {
+  feastOpenOrFail(u);
+  const x = await feastItem(id);
+  if (!feastCanEdit(u, x)) fail(403, "Удалить позицию может только тот, кто её добавил");
+  await store.del("feast", x.sk);
+  if (x.uid !== u.sk) console.log(`admin ${u.sk}: deleted feast ${x.sk}`);
+  return feastGet(u);
+}
+async function feastTake(u, { id }) {
+  feastOpenOrFail(u);
+  const x = await feastItem(id);
+  if (x.taker && x.taker !== u.sk) fail(409, `Уже взял(а) ${x.takerName}`);
+  await store.put({ ...x, taker: u.sk, takerName: displayName(u) });
+  return feastGet(u);
+}
+async function feastDrop(u, { id }) {
+  feastOpenOrFail(u);
+  const x = await feastItem(id);
+  if (!x.taker) return feastGet(u);
+  if (x.taker !== u.sk && !isAdmin(u)) fail(403, "Отказаться может только тот, кто взял");
+  const { taker, takerName, done, ...rest } = x;
+  await store.put(rest);
+  return feastGet(u);
+}
+async function feastDone(u, { id, done }) {
+  feastOpenOrFail(u);
+  const x = await feastItem(id);
+  if (x.kind !== "buy") fail(400, "Отметка «куплено» — только для покупок");
+  if (x.taker && x.taker !== u.sk && !isAdmin(u)) fail(403, `Эту покупку взял(а) ${x.takerName}`);
+  // «Уже купил» на свободной позиции — сразу и взять, и отметить
+  await store.put({ ...x, done: !!done, ...(x.taker ? {} : { taker: u.sk, takerName: displayName(u) }) });
+  return feastGet(u);
+}
+// Накануне финала — личное напоминание каждому, кто что-то взял
+async function feastReminders() {
+  const all = await store.query("feast");
+  const by = new Map();
+  for (const x of all) if (x.taker && !(x.kind === "buy" && x.done)) by.set(x.taker, [...(by.get(x.taker) || []), x]);
+  for (const [uid, list] of by) {
+    const what = list.map((x) => x.title + (x.qty ? ` (${x.qty})` : "")).join(", ");
+    await sendPush((s) => s.uid === uid, { title: "🥗 Завтра новогодний стол!", body: cut(`Вы обещали: ${what}`, 230),
+      tag: "feast", url: SITE + "#feast" }).catch((e) => console.error("feast push", e));
+  }
+  return by.size;
+}
+
 /* ===== «Рифмоплёт»: общее стихотворение по строчке ===== */
 // Запись rhyme, sk = время + случайный хвост, { uid, text, at }. Первую строку задаёт data.js (RHYME_FIRST).
 // Пишем с RHYME_DAY до конца RHYME_OPEN_DAY - 1, видна только последняя строка — и только тому, кто сейчас может
@@ -1319,7 +1435,11 @@ async function dailyPush() {
     const w = (arr) => (arr.length ? arr.filter((x) => x.votes === arr[0].votes).map((x) => x.name).join(", ") : "—");
     payload.body = `Дед Мороз: ${w(t.dm)}. Снегурочка: ${w(t.sn)}.\n` + payload.body;
   }
-  return sendPush(() => true, payload, { urgency: "normal" });
+  const r = await sendPush(() => true, payload, { urgency: "normal" });
+  if (day.d === D.FEAST_DAY - 1) {
+    try { r.feast = await feastReminders(); } catch (e) { console.error("feast reminders", e); }
+  }
+  return r;
 }
 
 /* ===== Администрирование ===== */
@@ -1367,8 +1487,8 @@ async function adminResetPin(admin, { id }) {
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs, kid, kompls, stickers, letters] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
-    store.query("kompl"), store.query("sticker"), store.query("letter")]);
+  const [subs, creds, songs, kid, kompls, stickers, letters, feast] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
+    store.query("kompl"), store.query("sticker"), store.query("letter"), store.query("feast")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), ...letters.filter((l) => letterOwner(l) === u.sk).map((l) => store.del("letter", l.sk)), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
@@ -1376,6 +1496,8 @@ async function adminDelete(admin, { id }) {
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...mine(stickers).map((x) => store.del("sticker", x.sk)),
+    ...mine(feast).map((x) => store.del("feast", x.sk)),
+    ...feast.filter((x) => x.uid !== u.sk && x.taker === u.sk).map(({ taker, takerName, done, ...x }) => store.put(x)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
@@ -1548,6 +1670,13 @@ async function route(req, ip) {
     case "board.edit": return boardEdit(u, req);
     case "board.delete": return boardDelete(u, req);
     case "board.clap": return boardClap(u, req);
+    case "feast.get": return feastGet(u);
+    case "feast.add": return feastAdd(u, req);
+    case "feast.edit": return feastEdit(u, req);
+    case "feast.delete": return feastDelete(u, req);
+    case "feast.take": return feastTake(u, req);
+    case "feast.drop": return feastDrop(u, req);
+    case "feast.done": return feastDone(u, req);
     case "rhyme.get": return rhymeGet(u);
     case "rhyme.add": return rhymeAdd(u, req);
     case "rhyme.edit": return rhymeEdit(u, req);
@@ -1616,4 +1745,4 @@ module.exports.handler = async (event) => {
     return { statusCode: e.status || 500, headers: HEADERS, body: JSON.stringify({ error: e instanceof HttpError ? e.message : "Ошибка сервера, попробуйте ещё раз" }) };
   }
 };
-module.exports._internal = { dailyPush, dayPushPayload, tally, presign };
+module.exports._internal = { dailyPush, feastReminders, dayPushPayload, tally, presign };

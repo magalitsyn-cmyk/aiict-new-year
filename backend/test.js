@@ -53,6 +53,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   // Бюджет: траты видят все, общая сумма, правка и удаление — только своих
   r = await call("budget.add", { token: ivan, amount: "1 500,50", text: "  Мандарины   и конфеты " });
   assert.equal(r.status, 200); assert.equal(r.total, 150050); assert.equal(r.items[0].text, "Мандарины и конфеты");
+  await new Promise((ok) => setTimeout(ok, 5)); // траты сортируются по времени: в одну миллисекунду порядок случаен
   r = await call("budget.add", { token: maria, amount: 300, text: "Гирлянда" });
   assert.equal(r.total, 180050); assert.equal(r.items[0].name, "Петрова Мария"); assert.ok(r.items[0].mine && !r.items[1].mine);
   assert.deepEqual(r.people.map((p) => [p.name, p.sum]), [["Иванов Иван", 150050], ["Петрова Мария", 30000]]);
@@ -398,6 +399,65 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   await ac("admin.delete", { token: admin, id: "стикерный|тест" });
   r = await call("board.list", { token: ivan }); assert.ok(!r.stickers.some((s) => s.text === "Уйду со стикером"), "стикеры удалённого убраны");
   process.env.NOW_OVERRIDE = nowBefore;
+
+  // «Новогодний стол»: стартовый список, свои блюда, «беру» / «куплено», права и закрытие в день финала
+  {
+    r = await call("feast.get", { token: ivan });
+    assert.equal(r.locked, false);
+    assert.equal(r.items.length, 9, "стартовый список"); assert.equal(r.stats.cookFree, 3); assert.equal(r.stats.bought, 0);
+    const seedCook = r.items.find((x) => x.title === "Шуба в рюмках"), seedBuy = r.items.find((x) => x.title === "Мандарины");
+    assert.equal(seedCook.taker, null); assert.ok(!seedCook.canEdit, "стартовую позицию правит только администратор");
+    r = await call("feast.add", { token: ivan, kind: "cook", title: " Тарталетки   с икрой ", cat: "snack", qty: "на 10 чел.", note: "без глютена" });
+    const tart = r.items.find((x) => x.title === "Тарталетки с икрой");
+    assert.ok(tart && tart.mine && tart.takenByMe && tart.canEdit && tart.by === "Иванов Иван", "своё блюдо готовит сам автор");
+    r = await call("feast.add", { token: maria, kind: "cook", title: "Холодец", cat: "nope", take: false });
+    const jelly = r.items.find((x) => x.title === "Холодец");
+    assert.equal(jelly.taker, null, "слот без хозяина"); assert.equal(jelly.cat, "salad", "неизвестная категория → первая");
+    r = await call("feast.add", { token: maria, kind: "buy", title: "Хлеб", qty: "2 батона" });
+    const bread = r.items.find((x) => x.title === "Хлеб"); assert.equal(bread.taker, null, "покупка без отметки — свободна");
+    r = await call("feast.add", { token: maria, kind: "party", title: "Что-то" }); assert.equal(r.status, 400);
+    r = await call("feast.add", { token: maria, kind: "buy", title: "x" }); assert.equal(r.status, 400, "пустое название");
+    r = await call("feast.take", { token: oleg, id: seedCook.id }); assert.equal(r.items.find((x) => x.id === seedCook.id).taker, "Сидоров-Белый Олег");
+    r = await call("feast.take", { token: ivan, id: seedCook.id }); assert.equal(r.status, 409, "уже взято");
+    r = await call("feast.drop", { token: ivan, id: seedCook.id }); assert.equal(r.status, 403, "отказаться за другого нельзя");
+    r = await call("feast.take", { token: ivan, id: seedBuy.id });
+    r = await call("feast.done", { token: maria, id: seedBuy.id, done: true }); assert.equal(r.status, 403, "чужую покупку не отметить");
+    r = await call("feast.done", { token: ivan, id: seedBuy.id, done: true });
+    assert.ok(r.items.find((x) => x.id === seedBuy.id).done); assert.equal(r.stats.bought, 1);
+    assert.deepEqual(r.my.map((x) => x.title).sort(), ["Мандарины", "Тарталетки с икрой"], "мои обещания");
+    r = await call("feast.done", { token: oleg, id: bread.id, done: true }); // «уже купил» на свободной позиции
+    assert.equal(r.items.find((x) => x.id === bread.id).taker, "Сидоров-Белый Олег");
+    r = await call("feast.done", { token: oleg, id: tart.id, done: true }); assert.equal(r.status, 400, "блюдо не «покупается»");
+    r = await call("feast.drop", { token: ivan, id: seedBuy.id });
+    const mand = r.items.find((x) => x.id === seedBuy.id); assert.ok(mand.taker === null && !mand.done, "отказ сбрасывает отметку");
+    r = await call("feast.edit", { token: maria, id: tart.id, title: "Чужое" }); assert.equal(r.status, 403);
+    r = await call("feast.edit", { token: ivan, id: tart.id, title: "Тарталетки с красной икрой", cat: "snack" });
+    assert.ok(r.items.find((x) => x.id === tart.id && x.title === "Тарталетки с красной икрой" && x.takenByMe));
+    r = await call("feast.delete", { token: maria, id: tart.id }); assert.equal(r.status, 403);
+    r = await ac("feast.edit", { token: admin, id: seedCook.id, title: "Шуба в рюмках", qty: "на 15 чел." });
+    assert.equal(r.items.find((x) => x.id === seedCook.id).qty, "на 15 чел."); assert.ok(r.items.every((x) => x.canEdit), "админ правит всё");
+    r = await ac("feast.delete", { token: admin, id: seedBuy.id }); assert.ok(!r.items.some((x) => x.id === seedBuy.id));
+    r = await call("feast.get", { token: ivan }); assert.ok(!r.items.some((x) => x.id === seedBuy.id), "удалённая стартовая позиция не возвращается");
+    // Удалённый пользователь: его позиции убраны, взятые им чужие — снова свободны
+    const tmp3 = (await ac("register", { last: "Застольный", first: "Тест", pin: "929292" })).token;
+    await call("feast.add", { token: tmp3, kind: "buy", title: "Торт", take: true });
+    await call("feast.take", { token: tmp3, id: jelly.id });
+    await ac("admin.delete", { token: admin, id: "застольный|тест" });
+    r = await call("feast.get", { token: ivan });
+    assert.ok(!r.items.some((x) => x.title === "Торт")); assert.equal(r.items.find((x) => x.id === jelly.id).taker, null);
+    // Напоминание накануне: кто что взял (купленное не напоминаем)
+    const { feastReminders } = require("./index.js")._internal;
+    assert.equal(await feastReminders(), 2, "Олегу (шуба) и Ивану (тарталетки)");
+    // День финала: до 12:00 ещё можно, потом список замирает (кроме администратора)
+    process.env.NOW_OVERRIDE = "2026-12-29T11:59:00+03:00";
+    r = await call("feast.take", { token: maria, id: jelly.id }); assert.equal(r.locked, false);
+    process.env.NOW_OVERRIDE = "2026-12-29T12:00:00+03:00";
+    r = await call("feast.get", { token: maria }); assert.equal(r.locked, true); assert.ok(!r.items.some((x) => x.canEdit));
+    r = await call("feast.drop", { token: maria, id: jelly.id }); assert.equal(r.status, 403, "после 12:00 не меняется");
+    r = await call("feast.add", { token: maria, kind: "buy", title: "Поздно" }); assert.equal(r.status, 403);
+    r = await ac("feast.drop", { token: admin, id: jelly.id }); assert.equal(r.items.find((x) => x.id === jelly.id).taker, null, "админу можно");
+    process.env.NOW_OVERRIDE = nowBefore;
+  }
 
   // Подпись ссылок SigV4 — пример из документации AWS (presigned URL, GET test.txt)
   const { presign } = require("./index.js")._internal;
