@@ -364,6 +364,7 @@ function slideHtml(day) {
     <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
     <p class="s-text">${esc(day.text)}</p>
     ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
+    ${day.result ? `<p class="s-result">${esc(day.result)}</p>` : ""}
     ${mailStatusHtml(day)}${feastStatusHtml(day)}
     ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>${feastStatusHtml(next)}` : ""}
     ${link ? `<div class="s-actions">${link}</div>` : ""}
@@ -547,6 +548,7 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
+    ${day.result ? `<div class="result">${esc(day.result)}</div>` : ""}
     ${mailStatusHtml(day)}${feastStatusHtml(day)}
     ${linkBtn(day)}
     <div class="actions">
@@ -582,7 +584,7 @@ function buildIcs(days) {
     "X-WR-CALNAME:Адвент-календарь ИИЦТ"];
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
   for (const day of days) {
-    const desc = [day.text, ...(day.list || []).map((i) => "• " + i), day.prep ? "Что подготовить: " + day.prep : ""]
+    const desc = [day.text, ...(day.list || []).map((i) => "• " + i), day.prep ? "Что подготовить: " + day.prep : "", day.result || ""]
       .filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT", `UID:aiict-${YEAR}-12-${day.d}@aiict`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${ymd(dateOf(day))}`, `DTEND;VALUE=DATE:${ymd(new Date(YEAR, 11, day.d + 1))}`,
