@@ -2,6 +2,7 @@
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
+  FEAST_DAY, FEAST_LOCK, FEAST_CATS,
   RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
   ALBUM_RESULTS } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
@@ -45,7 +46,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку" };
+const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку", feast: "🥗 Новогодний стол" };
 const linkBtn = (day, cls = "btn link-btn") => (!day.link || !API ? ""
   : day.link === "mail" ? `<span class="mail-btn" data-mail-btn="${cls}">${mailBtnHtml(cls)}</span>` : `<a class="${cls}" href="#${day.link}">${LINKS[day.link]}</a>`);
 // Письма Деду Морозу на карточке дня: пока ответа нет — «Ожидаю ответа», есть ответ — «Прочитать ответ»
@@ -240,6 +241,7 @@ async function offerBiometrics() {
     </div>`;
   const dlg = $("#sheet");
   if (!dlg.open) dlg.showModal();
+  renderFeastLinks();
   $("#bioNo").onclick = () => { store.set("aiict-passkey-skip", true); dlg.close(); };
   $("#bioYes").onclick = async () => {
     try { await enableBiometrics(); dlg.close(); if (currentView === "profile") renderBio(); }
@@ -305,7 +307,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "mail", "kompl", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "feast", "mail", "kompl", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -327,6 +329,7 @@ function showView(v) {
   if (v === "vote") loadVote();
   if (v === "oscar") loadOscar();
   if (v === "darts") loadDarts();
+  if (v === "feast") loadFeast();
   if (v === "mail") loadMail();
   if (v === "kompl") loadKompl();
   if (v === "chat") { openChat(); fitChat(); }
@@ -360,8 +363,8 @@ function slideHtml(day) {
     <div class="s-top">${iconHtml(day, "s-icon")}<h3>${esc(day.title)}</h3></div>
     <p class="s-text">${esc(day.text)}</p>
     ${day.prep ? `<p class="s-prep"><b>Подготовить:</b> ${esc(day.prep)}</p>` : ""}
-    ${mailStatusHtml(day)}
-    ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>` : ""}
+    ${mailStatusHtml(day)}${feastStatusHtml(day)}
+    ${next ? `<p class="s-next"><b>Завтра:</b> ${next.emoji} ${esc(next.title)}${next.prep ? ` — <span class="muted">${esc(next.prep)}</span>` : ""}</p>${feastStatusHtml(next)}` : ""}
     ${link ? `<div class="s-actions">${link}</div>` : ""}
   </article>`;
 }
@@ -378,6 +381,7 @@ function renderCalendar() {
   $("#strip").innerHTML = DAYS.map(pillHtml).join("");
   if (keep === null) { car.dataset.init = "1"; requestAnimationFrame(() => goToDay(calActive, false)); }
   else { car.scrollLeft = keep; markActive(calActive, false); }
+  renderFeastLinks();
 }
 function goToDay(n, smooth = true) {
   const el = $(`#day-${n}`);
@@ -479,6 +483,11 @@ function renderTiles() {
     set("#tDarts", me?.score != null ? `Ваш результат: ${me.score} · ${me.place} место`
       : lead?.score != null ? `Лидер: ${lead.name} · ${lead.score}` : `${DARTS_DAY} декабря · каб. 331 · ${DARTS_THROWS} бросков`);
   }
+  if (feastState) {
+    const n = (feastState.my || []).length;
+    set("#tFeast", feastState.locked ? `🍽️ ${feastSummary()}` : n ? `Вы обещали: ${feastMine()}` : feastSummary(), !feastState.locked && !n);
+    renderFeastLinks();
+  }
   if (voteState) {
     const voted = voteState.my && (voteState.my.dm || voteState.my.sn);
     set("#tVote", !voteState.open ? "🏆 Итоги объявлены" : voted ? "Ваш голос учтён ✓" : `Проголосуйте до ${lastVoteDay} дек`, voteState.open && !voted);
@@ -502,8 +511,9 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh, fe] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get"), api("feast.get")]);
+  if (fe.status === "fulfilled") feastState = fe.value;
   if (rh.status === "fulfilled") rhymeState = rh.value;
   if (ko.status === "fulfilled") komplState = ko.value;
   if (os.status === "fulfilled") oscarState = os.value;
@@ -531,7 +541,7 @@ function openDay(n) {
     <p>${esc(day.text)}</p>
     ${day.list ? `<ul>${day.list.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>` : ""}
     ${day.prep ? `<div class="prep"><b>Что подготовить:</b> ${esc(day.prep)}</div>` : ""}
-    ${mailStatusHtml(day)}
+    ${mailStatusHtml(day)}${feastStatusHtml(day)}
     ${linkBtn(day)}
     <div class="actions">
       <button class="btn secondary" data-ics="${day.d}">📅 В календарь</button>
@@ -1529,6 +1539,158 @@ function renderBoard(msg = "", isErr = false) {
     catch (x) { renderBoard(x.message, true); }
   }));
 }
+
+/* ===== «Новогодний стол» к финалу ===== */
+// Два раздела: «Сделаю сам» (блюда по категориям, свободные — «Кто возьмёт?») и «Нужно купить» (нужно → беру → куплено)
+let feastState = null;
+let feastForm = null;   // открытая форма: { kind, id? } — id, если правим позицию
+let feastMsg = { text: "", err: false };
+const FEAST_CAT = Object.fromEntries(FEAST_CATS.map((c) => [c.id, c]));
+const feastNorm = (t) => String(t || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, " ").trim();
+const feastWhat = (x) => esc(x.title) + (x.qty ? ` <span class="muted">· ${esc(x.qty)}</span>` : "");
+$("#feastRules").innerHTML = `<li><b>Сделаю сам</b> — добавьте блюдо, которое принесёте, или возьмите свободное из программы финала («Кто возьмёт?»).</li>
+  <li><b>Нужно купить</b> — нажмите «Куплю я», чтобы никто не купил то же самое, а после покупки отметьте «Купил ✓».</li>
+  <li>Свою позицию можно изменить или удалить, от взятой — отказаться. Список открыт до <b>${FEAST_DAY} декабря, ${FEAST_LOCK}</b>.</li>
+  <li>Накануне финала придёт напоминание: что вы обещали принести.</li>`;
+// Короткая сводка для карточки дня и плитки
+function feastSummary() {
+  const s = feastState?.stats;
+  if (!s) return "";
+  return `${s.cook} ${plural(s.cook, ["блюдо", "блюда", "блюд"])}${s.cookFree ? ` (свободно ${s.cookFree})` : ""} · куплено ${s.bought} из ${s.buy}`;
+}
+const feastMine = () => (feastState?.my || []).map((x) => x.title + (x.qty ? ` (${x.qty})` : "") + (x.done ? " ✓" : "")).join(", ");
+const feastStatusHtml = (day) => (day.link === "feast" && API ? `<p class="s-mail" data-feast-status ${feastState ? "" : "hidden"}></p>` : "");
+function renderFeastLinks() {
+  $$("[data-feast-status]").forEach((el) => {
+    if (!feastState) { el.hidden = true; return; }
+    const mine = feastMine();
+    el.innerHTML = `🥗 ${esc(feastSummary())}<br>${mine ? `Вы обещали: ${esc(mine)}` : "Вы пока ничего не взяли — загляните в «Стол»"}`;
+    el.hidden = false;
+  });
+}
+async function loadFeast() {
+  const body = $("#feastBody");
+  if (!feastState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { feastState = await api("feast.get"); renderFeast(); }
+  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
+}
+function feastFormHtml(kind) {
+  const f = feastForm?.kind === kind ? feastForm : null;
+  if (!f) return "";
+  const x = f.id ? feastState.items.find((i) => i.id === f.id) : null;
+  const cook = kind === "cook";
+  return `<form class="feast-form" data-f-form="${kind}">
+    <b>${x ? "✏️ Правим" : cook ? "Моё блюдо" : "Что нужно купить"}</b>
+    <input name="title" maxlength="80" required placeholder="${cook ? "Например: селёдка под шубой" : "Например: хлеб"}" value="${esc(x?.title || "")}" aria-label="Название">
+    ${cook ? `<select name="cat" aria-label="Категория">${FEAST_CATS.map((c) => `<option value="${c.id}" ${(x?.cat || "salad") === c.id ? "selected" : ""}>${c.emoji} ${esc(c.name)}</option>`).join("")}</select>` : ""}
+    <input name="qty" maxlength="40" placeholder="${cook ? "На сколько человек (по желанию)" : "Сколько: 2 батона, 3 кг…"}" value="${esc(x?.qty || "")}" aria-label="Количество">
+    <input name="note" maxlength="120" placeholder="${cook ? "Комментарий: без мяса, острое…" : "Комментарий (по желанию)"}" value="${esc(x?.note || "")}" aria-label="Комментарий">
+    ${x ? "" : `<label class="check"><input type="checkbox" name="take" ${cook ? "checked" : ""}> ${cook ? "Приготовлю сам(а)" : "Куплю сам(а)"}</label>`}
+    <div class="row"><button class="btn">${x ? "Сохранить" : "Добавить"}</button><button type="button" class="btn secondary" data-f-act="cancel">Отмена</button></div>
+  </form>`;
+}
+function feastActs(x, can) {
+  const ed = can && x.canEdit ? `<button type="button" class="f-ico" data-f-act="edit" data-id="${esc(x.id)}" title="Изменить" aria-label="Изменить">✏️</button>
+    <button type="button" class="f-ico" data-f-act="del" data-id="${esc(x.id)}" title="Удалить" aria-label="Удалить">✕</button>` : "";
+  let who;
+  if (x.kind === "cook") {
+    who = x.takenByMe ? `<span class="f-who me">Вы готовите</span>${can ? `<button type="button" class="f-btn ghost" data-f-act="drop" data-id="${esc(x.id)}">Отказаться</button>` : ""}`
+      : x.taker ? `<span class="f-who">${esc(x.taker)}</span>`
+      : can ? `<button type="button" class="f-btn" data-f-act="take" data-id="${esc(x.id)}">🙋 Возьму</button>` : `<span class="f-who free">никто не взял</span>`;
+  } else if (x.done) {
+    who = `<span class="f-who ${x.takenByMe ? "me" : ""}">купил(а) ${x.takenByMe ? "вы" : esc(x.taker)}</span>${can && x.takenByMe ? `<button type="button" class="f-btn ghost" data-f-act="undone" data-id="${esc(x.id)}">Не куплено</button>` : ""}`;
+  } else if (x.takenByMe) {
+    who = can ? `<button type="button" class="f-btn" data-f-act="done" data-id="${esc(x.id)}">Купил ✓</button><button type="button" class="f-btn ghost" data-f-act="drop" data-id="${esc(x.id)}">Отказаться</button>` : `<span class="f-who me">покупаете вы</span>`;
+  } else if (x.taker) {
+    who = `<span class="f-who">берёт ${esc(x.taker)}</span>`;
+  } else {
+    who = can ? `<button type="button" class="f-btn" data-f-act="take" data-id="${esc(x.id)}">🛒 Куплю я</button>` : `<span class="f-who free">никто не взял</span>`;
+  }
+  return `<div class="f-acts">${who}${ed}</div>`;
+}
+function feastRow(x, can) {
+  const mark = x.kind === "buy" ? `<span class="f-mark" aria-hidden="true">${x.done ? "☑" : x.taker ? "◐" : "☐"}</span>` : "";
+  return `<li class="f-item ${x.done ? "done" : ""} ${x.taker ? "" : "free"} ${x.takenByMe ? "me" : ""}">
+    ${mark}<div class="f-main"><span class="f-title">${feastWhat(x)}</span>
+      ${x.note ? `<span class="muted small">${esc(x.note)}</span>` : ""}</div>
+    ${feastActs(x, can)}</li>`;
+}
+function renderFeast() {
+  const r = feastState, can = !r.locked || !!r.admin;
+  const cook = r.items.filter((x) => x.kind === "cook"), buy = r.items.filter((x) => x.kind === "buy");
+  // В покупках сначала свободное, потом взятое, внизу купленное
+  const rank = (x) => (x.done ? 2 : x.taker ? 1 : 0);
+  buy.sort((a, b) => rank(a) - rank(b));
+  const mine = r.my || [];
+  const y = window.scrollY;
+  $("#feastBody").innerHTML = `
+    ${r.locked ? `<section class="panel"><p class="center">🔒 Список закрыт в ${FEAST_LOCK} ${FEAST_DAY} декабря — финал начался. Приятного аппетита!${r.admin ? " (Администратор может править.)" : ""}</p></section>` : ""}
+    ${mine.length ? `<section class="panel feast-my"><b>🎒 Вы обещали принести</b>
+      <ul>${mine.map((x) => `<li>${x.kind === "buy" ? (x.done ? "☑" : "🛒") : "🍳"} ${feastWhat(x)}</li>`).join("")}</ul></section>` : ""}
+    ${feastMsg.text ? `<p class="${feastMsg.err ? "error" : "ok"} center" role="status">${esc(feastMsg.text)}</p>` : ""}
+    <section class="panel feast-sec">
+      <div class="row between"><h3>🍳 Сделаю сам</h3>${can && feastForm?.kind !== "cook" ? `<button type="button" class="round" data-f-act="new" data-kind="cook">＋ Моё блюдо</button>` : ""}</div>
+      <p class="muted small">${cook.length} ${plural(cook.length, ["блюдо", "блюда", "блюд"])}${r.stats.cookFree ? ` · ждут хозяина: ${r.stats.cookFree}` : ""}</p>
+      ${feastFormHtml("cook")}
+      ${FEAST_CATS.map((c) => {
+        const list = cook.filter((x) => x.cat === c.id);
+        return `<div class="f-cat"><h4>${c.emoji} ${esc(c.name)} <span class="muted">${list.length || ""}</span></h4>
+          ${list.length ? `<ul class="f-list">${list.map((x) => feastRow(x, can)).join("")}</ul>` : `<p class="muted small f-empty">Пока ничего${can ? " — может, вы?" : ""}</p>`}</div>`;
+      }).join("")}
+    </section>
+    <section class="panel feast-sec">
+      <div class="row between"><h3>🛒 Нужно купить</h3>${can && feastForm?.kind !== "buy" ? `<button type="button" class="round" data-f-act="new" data-kind="buy">＋ Добавить</button>` : ""}</div>
+      <p class="muted small">Куплено ${r.stats.bought} из ${r.stats.buy}${r.stats.buyFree ? ` · никто не взял: ${r.stats.buyFree}` : ""}</p>
+      <div class="bar"><span style="width:${r.stats.buy ? Math.round((r.stats.bought / r.stats.buy) * 100) : 0}%"></span></div>
+      ${feastFormHtml("buy")}
+      ${buy.length ? `<ul class="f-list">${buy.map((x) => feastRow(x, can)).join("")}</ul>` : `<p class="muted small f-empty">Список покупок пуст</p>`}
+    </section>`;
+  feastMsg = { text: "", err: false };
+  window.scrollTo(0, y);
+  const inp = $("#feastBody [data-f-form] input[name=title]");
+  if (inp) inp.focus({ preventScroll: true });
+}
+async function feastCall(action, data, okText) {
+  try { feastState = await api(action, data); feastMsg = { text: okText || "", err: false }; return true; }
+  catch (e) { feastMsg = { text: e.message, err: true }; return false; }
+  finally { renderFeast(); renderTiles(); }
+}
+$("#feastBody").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-f-act]");
+  if (!b || !feastState) return;
+  const act = b.dataset.fAct, id = b.dataset.id;
+  const x = id ? feastState.items.find((i) => i.id === id) : null;
+  if (act === "new") { feastForm = { kind: b.dataset.kind }; renderFeast(); return; }
+  if (act === "cancel") { feastForm = null; renderFeast(); return; }
+  if (act === "edit") { feastForm = { kind: x.kind, id }; renderFeast(); $("#feastBody [data-f-form]")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  if (act === "del" && !confirm(`Удалить «${x?.title}» из списка?${x && !x.mine ? " Это действие администратора." : ""}`)) return;
+  b.disabled = true;
+  if (act === "take") await feastCall("feast.take", { id }, x.kind === "cook" ? `✓ «${x.title}» готовите вы` : `✓ «${x.title}» покупаете вы`);
+  else if (act === "drop") await feastCall("feast.drop", { id }, `Вы отказались от «${x.title}» — позиция снова свободна`);
+  else if (act === "done") await feastCall("feast.done", { id, done: true }, `☑ «${x.title}» куплено, спасибо!`);
+  else if (act === "undone") await feastCall("feast.done", { id, done: false });
+  else if (act === "del") await feastCall("feast.delete", { id }, "Позиция удалена");
+});
+$("#feastBody").addEventListener("submit", async (e) => {
+  const form = e.target.closest("[data-f-form]");
+  if (!form) return;
+  e.preventDefault();
+  const kind = form.dataset.fForm, fd = new FormData(form);
+  const data = { kind, title: fd.get("title"), cat: fd.get("cat") || undefined, qty: fd.get("qty"), note: fd.get("note"), take: fd.get("take") === "on" };
+  const editId = feastForm?.id;
+  if (!editId) {
+    const twin = feastState.items.find((i) => i.kind === kind && feastNorm(i.title) === feastNorm(data.title));
+    if (twin && !confirm(`«${twin.title}» уже есть в списке${twin.taker ? ` (${twin.kind === "cook" ? "готовит" : "берёт"} ${twin.taker})` : ""}. Добавить ещё одно?`)) return;
+  }
+  form.querySelector("button.btn").disabled = true;
+  const ok = await feastCall(editId ? "feast.edit" : "feast.add", editId ? { id: editId, ...data } : data, editId ? "✓ Сохранено" : `✓ «${String(data.title).trim()}» в списке`);
+  if (ok) { feastForm = null; renderFeast(); }
+  else {
+    // Ошибка: форма перерисовалась — вернём введённое
+    const f = $("#feastBody [data-f-form]");
+    if (f) for (const k of ["title", "qty", "note"]) f.elements[k].value = data[k] || "";
+  }
+});
 
 /* ===== «Рифмоплёт»: общее стихотворение ===== */
 let rhymeState = null;

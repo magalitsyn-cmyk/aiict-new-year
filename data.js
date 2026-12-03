@@ -32,6 +32,29 @@
   const RHYME_OPEN_DAY = 29;
   const RHYME_GAP = 3;
   const RHYME_FIRST = "Декабрь стучится в наш отдел,";
+  // «Новогодний стол» к финалу FEAST_DAY: «Сделаю сам» (кто какое блюдо приносит) и «Нужно купить» (кто что покупает).
+  // Список открыт сразу, правки закрываются в FEAST_LOCK по Москве в день финала (администратор может править и позже)
+  const FEAST_DAY = 29;
+  const FEAST_LOCK = "12:00";
+  const FEAST_CATS = [
+    { id: "salad", emoji: "🥗", name: "Салаты" },
+    { id: "snack", emoji: "🥪", name: "Закуски" },
+    { id: "hot", emoji: "🍗", name: "Горячее" },
+    { id: "sweet", emoji: "🍰", name: "Сладкое" },
+    { id: "drink", emoji: "🧃", name: "Напитки" },
+  ];
+  // Стартовый список: блюда из программы финала ждут, кто их возьмёт, покупки — кто купит
+  const FEAST_SEED = [
+    { kind: "cook", cat: "salad", title: "Оливье в стаканчиках" },
+    { kind: "cook", cat: "salad", title: "Шуба в рюмках" },
+    { kind: "cook", cat: "snack", title: "Бутерброды со шпротами" },
+    { kind: "buy", title: "Детское шампанское", qty: "6 бутылок" },
+    { kind: "buy", title: "Мандарины", qty: "3 кг" },
+    { kind: "buy", title: "Одноразовые стаканчики и рюмки", qty: "по 50 шт." },
+    { kind: "buy", title: "Одноразовые тарелки и вилки", qty: "по 50 шт." },
+    { kind: "buy", title: "Салфетки", qty: "3 пачки" },
+    { kind: "buy", title: "Сок и вода", qty: "по 4 л" },
+  ];
   // Перенос отметок «Буду участвовать» после сдвига событий (версия 2: «Рифмоплёт» встал на 4 декабря,
   // остальные события сдвинулись на рабочий день, «Открытки от руки» 28 декабря убраны)
   const DAY_MOVES_V = 2;
@@ -146,13 +169,15 @@
         "общий лотерейный билет вскладчину;",
         "Дед Мороз и Снегурочка зачитывают письма из виртуального ящика Деда Мороза вместе с его шуточными ответами и поздравляют всех с Новым годом.",
       ],
-      prep: "Продукты для стола, детское шампанское, деньги на лотерейный билет, костюмы Деда Мороза и Снегурочки" },
+      link: "feast",
+      prep: "Своё блюдо и покупки из раздела «Новогодний стол», деньги на лотерейный билет, костюмы Деда Мороза и Снегурочки" },
     { d: 30, w: 4, emoji: "🍊", title: "Тихий последний день",
       text: "Без мероприятий: доедаем мандарины, дописываем дела и разъезжаемся пораньше, если получится. Если захочется, можно открыть один из «джокеров»." },
   ];
 
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
+    FEAST_DAY, FEAST_LOCK, FEAST_CATS, FEAST_SEED,
     RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
     FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN, ALBUM_RESULTS };
   if (typeof module !== "undefined" && module.exports) module.exports = data;

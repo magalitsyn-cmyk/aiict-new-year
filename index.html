@@ -94,6 +94,7 @@
         <a class="tile t-oscar" href="#oscar" data-api><span class="t-ico">🏅</span><b>«Оскар отдела»</b><small id="tOscar">Шуточные номинации</small></a>
         <a class="tile t-darts" href="#darts" data-api><span class="t-ico">🎯</span><b>Турнир по дартсу</b><small id="tDarts">20 бросков · кабинет 331</small></a>
         <a class="tile t-mail" href="#mail" data-api><span class="t-ico">✉️</span><b>Ящик Деда Мороза</b><small id="tMail">Письмо с желанием</small></a>
+        <a class="tile t-feast" href="#feast" data-api><span class="t-ico">🥗</span><b>Новогодний стол</b><small id="tFeast">Кто что приносит на финал</small></a>
         <a class="tile t-kompl" href="#kompl" data-api><span class="t-ico">💌</span><b>Комплименты</b><small id="tKompl">Комплимент по жребию</small></a>
         <a class="tile t-chat" href="#chat" data-api><span class="t-ico">💬<i class="badge" hidden></i></span><b>Чат</b><small id="tChat">Общий чат Центра</small></a>
         <div class="tile t-progress">
@@ -215,6 +216,19 @@
           На стикере с наибольшим числом хлопков появляется кубок 🏆 — а <span id="boardRevealDay">в день финала</span> мы узнаем его автора.</p>
       </section>
       <div id="boardBody"></div>
+    </div>
+  </div>
+
+  <!-- Новогодний стол к финалу -->
+  <div class="view" id="view-feast" hidden>
+    <div class="narrow">
+      <section class="panel intro">
+        <div class="intro-art"><span class="oscar-art" aria-hidden="true">🥗</span></div>
+        <h2 class="view-title">Новогодний стол</h2>
+        <p>Собираем стол к <b>большому новогоднему финалу</b>: кто что готовит и кто что покупает — чтобы не вышло пять оливье и ни одной вилки.</p>
+        <ul class="rules" id="feastRules"></ul>
+      </section>
+      <div id="feastBody"></div>
     </div>
   </div>
 
