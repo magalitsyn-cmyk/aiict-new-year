@@ -2,9 +2,10 @@
 // Репозиторий публичный: в лог и во входы workflow попадает только шифротекст (backend/seal.js).
 //   node santa-relay.mjs data   — PUBKEY: открытый ключ сессии → печатает конверт с письмами и ключ сервера
 //   node santa-relay.mjs post   — SEALED: конверт с ответами, запечатанный ключом сервера → сохраняет их
+//   node santa-relay.mjs chat   — TEXT: сообщение в общий чат от имени Деда Мороза (объявление, не тайна)
 import crypto from "node:crypto";
 
-const { YC_SECRET_ACCESS_KEY, BUCKET = "aiict-new-year", API_URL = "", PUBKEY = "", SEALED = "", LIMIT = "8" } = process.env;
+const { YC_SECRET_ACCESS_KEY, BUCKET = "aiict-new-year", API_URL = "", PUBKEY = "", SEALED = "", LIMIT = "8", TEXT = "" } = process.env;
 const die = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
 if (!YC_SECRET_ACCESS_KEY) die("Нет секрета YC_SECRET_ACCESS_KEY: из него выводится ключ доступа к API");
 const B64 = /^[A-Za-z0-9+/=]+$/;
@@ -41,4 +42,9 @@ if (mode === "data") {
   if (!B64.test(sealed)) die("SEALED — не base64");
   const r = await call("santa.save", { sealed });
   console.log(`SANTA_SAVED=${r.saved}`);
-} else die("Режим: data или post");
+} else if (mode === "chat") {
+  const text = TEXT.replace(/\\n/g, "\n").trim();
+  if (!text) die("TEXT — пустое сообщение");
+  const r = await call("santa.chat", { text });
+  console.log(`SANTA_CHAT=${r.message.id}`);
+} else die("Режим: data, post или chat");
