@@ -50,6 +50,26 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await call("chat.react", { token: maria, id: cm2, emoji: "👍" }); assert.equal(r.status, 404);
   r = await call("chat.delete", { token: ivan, id: cm1 }); assert.equal(r.status, 200);
 
+  // Бюджет: траты видят все, общая сумма, правка и удаление — только своих
+  r = await call("budget.add", { token: ivan, amount: "1 500,50", text: "  Мандарины   и конфеты " });
+  assert.equal(r.status, 200); assert.equal(r.total, 150050); assert.equal(r.items[0].text, "Мандарины и конфеты");
+  await new Promise((ok) => setTimeout(ok, 5)); // траты сортируются по времени: в одну миллисекунду порядок случаен
+  r = await call("budget.add", { token: maria, amount: 300, text: "Гирлянда" });
+  assert.equal(r.total, 180050); assert.equal(r.items[0].name, "Петрова Мария"); assert.ok(r.items[0].mine && !r.items[1].mine);
+  assert.deepEqual(r.people.map((p) => [p.name, p.sum]), [["Иванов Иван", 150050], ["Петрова Мария", 30000]]);
+  for (const bad of ["", "abc", "0", "-5", "1.234", "2000000"]) {
+    r = await call("budget.add", { token: maria, amount: bad, text: "Ёлка" }); assert.equal(r.status, 400, `сумма «${bad}»`);
+  }
+  r = await call("budget.add", { token: maria, amount: 10, text: "" }); assert.equal(r.status, 400, "без описания");
+  r = await call("budget.list", { token: oleg });
+  assert.equal(r.items.length, 2); assert.equal(r.total, 180050); assert.ok(r.items.every((e) => !e.canEdit), "чужие траты не править");
+  const bIvan = r.items.find((e) => e.name === "Иванов Иван").id;
+  r = await call("budget.edit", { token: maria, id: bIvan, amount: 1, text: "Взлом" }); assert.equal(r.status, 403);
+  r = await call("budget.delete", { token: oleg, id: bIvan }); assert.equal(r.status, 403);
+  r = await call("budget.edit", { token: ivan, id: bIvan, amount: "1000", text: "Мандарины" }); assert.equal(r.total, 130000);
+  r = await call("budget.delete", { token: ivan, id: bIvan }); assert.equal(r.total, 30000); assert.equal(r.people.length, 1);
+  r = await call("budget.delete", { token: ivan, id: bIvan }); assert.equal(r.status, 404);
+
   // Старый аккаунт (до входа по одному PIN): находится по PIN-коду и попадает в индекс
   const salt = "00ff";
   await store.put({ pk: "user", sk: "старов|сергей", last: "Старов", first: "Сергей", salt,

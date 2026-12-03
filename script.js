@@ -307,7 +307,7 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "feast", "mail", "kompl", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "feast", "mail", "kompl", "budget", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
@@ -332,6 +332,7 @@ function showView(v) {
   if (v === "feast") loadFeast();
   if (v === "mail") loadMail();
   if (v === "kompl") loadKompl();
+  if (v === "budget") loadBudget();
   if (v === "chat") { openChat(); fitChat(); }
   if (v === "profile") { renderProfile(); renderBio(); }
   if (v === "admin") loadAdmin();
@@ -501,6 +502,10 @@ function renderTiles() {
       : `Дед Мороз ответил ✓ · ${mine.length > 1 ? `ваших писем ${mine.length}` : "прочитайте"}`, !mailState.open && !mine.length);
     renderMailLinks();
   }
+  if (budgetState) {
+    const b = budgetState, n = b.items.length;
+    set("#tBudget", n ? `Итого ${rub(b.total)} · ${n} ${plural(n, ["трата", "траты", "трат"])}` : "Внесите первую трату");
+  }
   if (komplState) {
     const k = komplState, n = k.received.length, fresh = komplNew().length;
     const got = n ? `Вам ${n} ${plural(n, ["комплимент", "комплимента", "комплиментов"])}${fresh ? ` · новых ${fresh}` : ""}` : "";
@@ -511,8 +516,9 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh, fe] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get"), api("feast.get")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh, bu, fe] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get"), api("budget.list"), api("feast.get")]);
+  if (bu.status === "fulfilled") budgetState = bu.value;
   if (fe.status === "fulfilled") feastState = fe.value;
   if (rh.status === "fulfilled") rhymeState = rh.value;
   if (ko.status === "fulfilled") komplState = ko.value;
@@ -2042,6 +2048,95 @@ async function komplDoDraw() {
     renderKompl(`Жребий выпал! Вы пишете комплимент: ${res.draw.name} 🎉`);
     $(".kompl-form textarea")?.focus();
   } catch (x) { komplBusy = false; renderKompl(x.message, true); }
+}
+
+/* ===== Бюджет праздника ===== */
+// Суммы приходят в копейках; показываем «1 234,50 ₽» (копейки — только если они есть)
+const rub = (k) => (k / 100).toLocaleString("ru-RU", { minimumFractionDigits: k % 100 ? 2 : 0, maximumFractionDigits: 2 }) + " ₽";
+const rubInput = (k) => (k % 100 ? (k / 100).toFixed(2).replace(".", ",") : String(k / 100));
+const budgetDate = (t) => new Date(t).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+let budgetState = null;
+let budgetEditId = null;
+async function loadBudget() {
+  const body = $("#budgetBody");
+  if (!budgetState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+  try { budgetState = await api("budget.list"); renderBudget(); }
+  catch (e) { if (!budgetState) body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; else renderBudget(e.message, true); }
+}
+function renderBudget(msg = "", isErr = false, keep = null) {
+  const b = budgetState, n = b.items.length;
+  const edit = budgetEditId && b.items.find((e) => e.id === budgetEditId);
+  if (!edit) budgetEditId = null;
+  const val = keep || (edit ? { amount: rubInput(edit.amount), text: edit.text } : { amount: "", text: "" });
+  $("#budgetBody").innerHTML = `
+    <section class="panel budget-total">
+      <span class="muted">Потрачено всего</span>
+      <b>${rub(b.total)}</b>
+      <span class="muted small">${n ? `${n} ${plural(n, ["трата", "траты", "трат"])} · ${b.people.length} ${plural(b.people.length, ["участник", "участника", "участников"])}` : "Пока ничего не внесено"}</span>
+    </section>
+    <form class="panel budget-form" id="budgetForm" novalidate>
+      <b>${edit ? "Исправить трату" : "Внести трату"}</b>
+      <div class="budget-fields">
+        <label>Сумма, ₽
+          <input id="bAmount" inputmode="decimal" autocomplete="off" placeholder="1500" value="${esc(val.amount)}" required>
+        </label>
+        <label>Что купили
+          <input id="bText" maxlength="${b.maxText}" autocomplete="off" placeholder="Например, мандарины и гирлянда" value="${esc(val.text)}" required>
+        </label>
+      </div>
+      <div class="row">
+        <button class="btn" id="bSave">${edit ? "Сохранить" : "➕ Добавить"}</button>
+        ${edit ? `<button type="button" class="btn secondary" id="bCancel">Отмена</button>` : ""}
+      </div>
+      <p class="${isErr ? "error" : "ok"}" role="status">${esc(msg)}</p>
+    </form>
+    ${b.people.length > 1 ? `<details class="panel budget-people">
+      <summary>Кто сколько потратил</summary>
+      <ul>${b.people.map((p) => `<li class="${p.me ? "mine" : ""}"><span>${esc(p.name)}${p.me ? " (вы)" : ""}</span><b>${rub(p.sum)}</b></li>`).join("")}</ul>
+    </details>` : ""}
+    <div class="list-head"><h2>Все траты</h2></div>
+    ${n ? `<ul class="budget-list">${b.items.map((e) => `
+      <li class="panel budget-item${e.mine ? " mine" : ""}${e.id === budgetEditId ? " editing" : ""}">
+        <div>
+          <p class="s-title">${esc(e.text)}</p>
+          <p class="s-meta muted">${esc(e.name)}${e.mine ? " (вы)" : ""} · ${budgetDate(e.at)}</p>
+        </div>
+        <b class="b-sum">${rub(e.amount)}</b>
+        ${e.canEdit ? `<div class="s-actions">
+          <button class="s-del" data-bedit="${esc(e.id)}" aria-label="Исправить: ${esc(e.text)}" title="Исправить">✏️</button>
+          <button class="s-del" data-bdel="${esc(e.id)}" aria-label="Удалить: ${esc(e.text)}" title="Удалить">✕</button>
+        </div>` : ""}
+      </li>`).join("")}</ul>` : `<p class="muted center">Трат пока нет. Внесите первую!</p>`}`;
+
+  $("#budgetForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const amount = $("#bAmount").value.trim(), text = $("#bText").value.trim();
+    if (!amount) { renderBudget("Укажите сумму", true, { amount, text }); return $("#bAmount").focus(); }
+    if (!text) { renderBudget("Напишите, что купили", true, { amount, text }); return $("#bText").focus(); }
+    $("#bSave").disabled = true;
+    const wasEdit = budgetEditId;
+    try {
+      budgetState = await api(wasEdit ? "budget.edit" : "budget.add", { id: wasEdit || undefined, amount, text });
+      budgetEditId = null;
+      renderBudget(wasEdit ? "✓ Сохранено" : "✓ Трата добавлена");
+    } catch (x) { renderBudget(x.message, true, { amount, text }); }
+  });
+  $("#bCancel")?.addEventListener("click", () => { budgetEditId = null; renderBudget(); });
+  $$("[data-bedit]").forEach((btn) => btn.addEventListener("click", () => {
+    budgetEditId = btn.dataset.bedit;
+    renderBudget();
+    $("#budgetForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#bAmount").focus({ preventScroll: true });
+  }));
+  $$("[data-bdel]").forEach((btn) => btn.addEventListener("click", async () => {
+    const e = b.items.find((x) => x.id === btn.dataset.bdel);
+    if (!confirm(`Удалить трату «${e.text}» на ${rub(e.amount)}?${e.mine ? "" : " Это чужая запись — действие администратора."}`)) return;
+    try {
+      budgetState = await api("budget.delete", { id: e.id });
+      if (budgetEditId === e.id) budgetEditId = null;
+      renderBudget("Трата удалена");
+    } catch (x) { renderBudget(x.message, true); }
+  }));
 }
 
 /* ===== Общий чат ===== */
