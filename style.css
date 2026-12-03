@@ -134,7 +134,7 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: 
 .s-text { font-size: .95rem; }
 .s-prep { background: rgba(124, 196, 255, .1); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
 .s-prep b { color: var(--accent); }
-.s-result { background: rgba(255, 200, 80, .14); border-left: 3px solid #f5b83d; border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
+.s-result { white-space: pre-line; background: rgba(255, 200, 80, .14); border-left: 3px solid #f5b83d; border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
 .s-next { font-size: .85rem; border-top: 1px dashed var(--line); padding-top: 8px; }
 .s-mail { font-size: .9rem; font-weight: 600; color: var(--gold); background: rgba(255, 212, 121, .1); border-radius: 8px; padding: 8px 10px; margin: 0; }
 .mail-btn { display: contents; }
@@ -235,7 +235,7 @@ table.darts { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .sheet p { margin-bottom: 10px; }
 .prep { background: rgba(124, 196, 255, .1); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: .95rem; }
 .prep b { color: var(--accent); }
-.result { background: rgba(255, 200, 80, .14); border-left: 3px solid #f5b83d; border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: .95rem; }
+.result { white-space: pre-line; background: rgba(255, 200, 80, .14); border-left: 3px solid #f5b83d; border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: .95rem; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
 .btn { border: 0; border-radius: 12px; padding: 12px; font-weight: 600; background: var(--tangerine); color: #2a1500; }
 .btn.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--line); font-weight: 500; }
