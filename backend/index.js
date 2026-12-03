@@ -1201,7 +1201,7 @@ async function chatSend(u, { text, replyTo }) {
     reply = { id: o.sk, uid: o.uid, name: o.name, text: o.text.length > 120 ? o.text.slice(0, 119) + "…" : o.text };
   }
   const ts = Date.now();
-  const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: displayName(u), text: t, ts, ...(reply ? { reply } : {}) };
+  const m = { pk: "chat", sk: `${String(ts).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`, uid: u.sk, name: u.sk === "santa" ? u.name : displayName(u), text: t, ts, ...(reply ? { reply } : {}) };
   await store.put(m);
   // Сообщение уже сохранено: уведомления — по возможности. Медленный или упавший push-сервис
   // не должен превращать отправку в «ошибку сервера» (человек повторит — и появится дубль)
@@ -1390,6 +1390,11 @@ function requireSanta(req) {
   const a = Buffer.from(String(req.secret || "")), b = Buffer.from(SANTA_SECRET);
   if (!SANTA_SECRET || a.length !== b.length || !crypto.timingSafeEqual(a, b)) fail(403, "Нет доступа");
 }
+// Сообщение в общий чат от имени Деда Мороза (объявления; запускает workflow santa-chat.yml)
+async function santaChat(req) {
+  requireSanta(req);
+  return chatSend({ sk: "santa", name: "Дед Мороз 🎅" }, { text: req.text });
+}
 // Ключи сервера для конвертов (см. seal.js): закрытый живёт только в базе
 let santaKeys;
 async function getSantaKeys() {
@@ -1445,6 +1450,7 @@ async function route(req, ip) {
   if (a === "passkey.login") return passkeyLogin(req, ip);
   if (a === "santa.pending") return santaPending(req);
   if (a === "santa.save") return santaSave(req);
+  if (a === "santa.chat") return santaChat(req);
   const u = await auth(req.token);
   switch (a) {
     case "me": return { user: publicUser(u) };

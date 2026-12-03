@@ -1,0 +1,31 @@
+name: Santa chat
+
+# Публикует в общем чате сообщение от имени Деда Мороза (напоминания, объявления).
+# Текст — не тайна: он попадает в лог публичного репозитория. Перенос строки — \n.
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Текст сообщения (до 1000 символов, перенос строки — \\n)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  chat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Отправить сообщение
+        run: node .github/scripts/santa-relay.mjs chat
+        env:
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          API_URL: ${{ vars.AIICT_API_URL }}
+          TEXT: ${{ inputs.text }}
