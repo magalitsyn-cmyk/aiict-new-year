@@ -1440,6 +1440,71 @@ async function santaSave(req) {
   return { saved };
 }
 
+/* ===== Бюджет праздника ===== */
+// Запись expense, sk = время + случайный хвост: { uid, name, amount (в копейках), text, at }.
+// Траты видят все участники; изменить или удалить запись может её автор или администратор.
+const BUDGET_MAX = 1_000_000 * 100; // 1 млн ₽ в копейках — защита от опечаток
+const BUDGET_TEXT = 120;
+const BUDGET_PER_USER = 100;
+function cleanAmount(v) {
+  const s = String(v ?? "").replace(/[\s\u00a0₽]|руб\.?/gi, "").replace(",", ".");
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) fail(400, "Укажите сумму числом, например 1500 или 349,90");
+  const k = Math.round(Number(s) * 100);
+  if (k <= 0) fail(400, "Сумма должна быть больше нуля");
+  if (k > BUDGET_MAX) fail(400, "Слишком большая сумма — проверьте, нет ли опечатки");
+  return k;
+}
+function cleanExpenseText(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  if (t.length < 2) fail(400, "Напишите, что купили");
+  if (t.length > BUDGET_TEXT) fail(400, `Описание длиннее ${BUDGET_TEXT} символов`);
+  return t;
+}
+async function budgetList(u) {
+  const all = (await store.query("expense")).sort((a, b) => b.at - a.at);
+  const admin = isAdmin(u);
+  const people = new Map();
+  for (const e of all) {
+    const p = people.get(e.uid) || { name: e.name, sum: 0, count: 0, me: e.uid === u.sk };
+    p.sum += e.amount; p.count++;
+    people.set(e.uid, p);
+  }
+  return {
+    items: all.map((e) => ({ id: e.sk, name: e.name, amount: e.amount, text: e.text, at: e.at,
+      ...(e.uid === u.sk ? { mine: true } : {}), ...(e.uid === u.sk || admin ? { canEdit: true } : {}) })),
+    total: all.reduce((s, e) => s + e.amount, 0),
+    people: [...people.values()].sort((a, b) => b.sum - a.sum),
+    maxText: BUDGET_TEXT,
+  };
+}
+async function budgetAdd(u, req) {
+  const amount = cleanAmount(req.amount), text = cleanExpenseText(req.text);
+  const all = await store.query("expense");
+  if (all.filter((e) => e.uid === u.sk).length >= BUDGET_PER_USER) fail(400, `Можно внести не больше ${BUDGET_PER_USER} трат`);
+  const at = Date.now();
+  await store.put({ pk: "expense", sk: `${String(at).padStart(13, "0")}-${crypto.randomBytes(3).toString("hex")}`,
+    uid: u.sk, name: displayName(u), amount, text, at });
+  return budgetList(u);
+}
+async function ownExpense(u, id) {
+  const e = await store.get("expense", String(id || ""));
+  if (!e) fail(404, "Запись не найдена");
+  if (e.uid !== u.sk && !isAdmin(u)) fail(403, "Изменять можно только свои траты");
+  return e;
+}
+async function budgetEdit(u, req) {
+  const e = await ownExpense(u, req.id);
+  await store.put({ ...e, amount: cleanAmount(req.amount), text: cleanExpenseText(req.text) });
+  if (e.uid !== u.sk) console.log(`admin ${u.sk}: edited expense ${e.sk}`);
+  return budgetList(u);
+}
+async function budgetDelete(u, { id }) {
+  const e = await ownExpense(u, id);
+  await store.del("expense", e.sk);
+  if (e.uid !== u.sk) console.log(`admin ${u.sk}: deleted expense ${e.sk}`);
+  return budgetList(u);
+}
+
 /* ===== Маршрутизация ===== */
 async function route(req, ip) {
   const a = req.action;
@@ -1506,6 +1571,10 @@ async function route(req, ip) {
     case "kids.add": return kidsAdd(u, req);
     case "kids.delete": return kidsDelete(u, req);
     case "kids.guess": return kidsGuess(u, req);
+    case "budget.list": return budgetList(u);
+    case "budget.add": return budgetAdd(u, req);
+    case "budget.edit": return budgetEdit(u, req);
+    case "budget.delete": return budgetDelete(u, req);
     case "chat.list": return chatList(u, req);
     case "chat.send": return chatSend(u, req);
     case "chat.react": return chatReact(u, req);
