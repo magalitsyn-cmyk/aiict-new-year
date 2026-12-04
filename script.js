@@ -2416,9 +2416,12 @@ const isTextField = (el) => !!el && (el.tagName === "TEXTAREA" || el.isContentEd
 function keepFieldVisible() {
   const vv = window.visualViewport, el = document.activeElement;
   if (!vv || !document.body.classList.contains("kb") || !isTextField(el) || el.closest(".chat.pinned")) return;
-  const r = el.getBoundingClientRect(), top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
+  // Видимая область — над клавиатурой. iPhone не всегда сообщает её высоту честно, поэтому считаем «безопасной»
+  // не больше верхней половины экрана и, если поле ниже, поднимаем его ближе к верху.
+  const r = el.getBoundingClientRect(), top = Math.max(0, vv.offsetTop);
+  const bottom = top + Math.min(vv.height, innerHeight * 0.5);
   if (r.top >= top + 8 && r.bottom <= bottom - 8) return;
-  window.scrollBy({ top: r.top - top - Math.max(8, (vv.height - r.height) / 3), behavior: "instant" });
+  window.scrollBy({ top: r.top - top - Math.min(90, Math.max(8, (bottom - top - r.height) / 3)), behavior: "instant" });
 }
 let kbTimer = null;
 if (touch) {
@@ -2427,7 +2430,8 @@ if (touch) {
     clearTimeout(kbTimer);
     document.body.classList.add("kb");
     fitChat();
-    setTimeout(keepFieldVisible, 350);
+    // Клавиатура выезжает с анимацией, а iPhone сам двигает страницу — поправляем после него
+    for (const ms of [300, 600]) setTimeout(keepFieldVisible, ms);
   });
   document.addEventListener("focusout", () => {
     clearTimeout(kbTimer);
