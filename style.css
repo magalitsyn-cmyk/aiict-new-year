@@ -267,6 +267,8 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
   body.hint-on { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 96px); }
   html:has(body.hint-on) { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 110px); }
+  body.kb, body.kb.hint-on { padding-bottom: 0; }
+  html:has(body.kb) { scroll-padding-bottom: 16px; }
   .sheet { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: 20px 20px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 
@@ -453,6 +455,7 @@ select option { background: var(--bg-2); color: var(--fg); }
 .rhyme-dots { color: #8a7a52; letter-spacing: .3em; text-align: center; }
 .rhyme-line { font-size: 1.15rem; line-height: 1.5; font-style: italic; overflow-wrap: anywhere; }
 .rhyme-line.mine { background: rgba(255, 196, 70, .35); border-radius: 6px; margin: 0 -6px; padding: 0 6px; }
+.rhyme-x { border: 0; background: none; color: #a33; font: .8rem system-ui, sans-serif; padding: 0 4px; vertical-align: middle; }
 .rhyme-line .rn { font: .7rem system-ui, sans-serif; color: #8a7a52; display: inline-block; min-width: 2em; font-style: normal; }
 .rhyme-paper input { background: rgba(255, 255, 255, .7); color: #2b2410; border-color: rgba(43, 36, 16, .25);
   font: italic 1.1rem Georgia, "Times New Roman", serif; width: 100%; }
@@ -464,8 +467,6 @@ select option { background: var(--bg-2); color: var(--fg); }
 .rhyme-wait { display: flex; gap: 8px; justify-content: center; font-size: 1.6rem; margin: 8px 0; }
 .rhyme-wait span { opacity: .3; }
 .rhyme-wait span.on { opacity: 1; }
-.rhyme-admin li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.rhyme-admin ol { list-style: none; }
 
 /* Комплимент по жребию */
 .kompl-art { font-size: 72px; line-height: 1; }
@@ -525,6 +526,10 @@ select option { background: var(--bg-2); color: var(--fg); }
   height: calc(100dvh - 96px - var(--tabbar-h) - env(safe-area-inset-bottom) - env(safe-area-inset-top));
   min-height: 320px;
 }
+/* Клавиатура открыта: чат точно по видимой области экрана (top и height задаёт fitChat) */
+.chat.pinned { position: fixed; left: 0; right: 0; z-index: 40; min-height: 0; border-radius: 0; border-width: 0; background: var(--bg-2); backdrop-filter: none; }
+body.kb #view-chat { z-index: 40; }
+body.kb .tabbar, body.kb .ios-hint, body.kb .ptr, body.kb .dm-walk { display: none !important; }
 .chat-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .chat-head .muted { font-size: .8rem; }
 .chat-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; overscroll-behavior: contain; }

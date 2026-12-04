@@ -1713,7 +1713,8 @@ async function loadRhyme() {
   try { rhymeState = await api("rhyme.get"); renderRhyme(); }
   catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
 }
-const rhymeLines = (lines) => lines.map((l) => `<p class="rhyme-line${l.mine ? " mine" : ""}"><span class="rn">${l.n}</span>${esc(l.text)}</p>`).join("");
+// Администратору (с 29 декабря, вместе со всеми) — кнопка «убрать неуместную строку»
+const rhymeLines = (lines) => lines.map((l) => `<p class="rhyme-line${l.mine ? " mine" : ""}"><span class="rn">${l.n}</span>${esc(l.text)}${l.id ? ` <button class="rhyme-x" data-rhyme-del="${esc(l.id)}" title="Убрать строку (администратор)" aria-label="Убрать строку">✕</button>` : ""}</p>`).join("");
 function renderRhyme(msg = "", isErr = false) {
   const r = rhymeState;
   const body = $("#rhymeBody");
@@ -1756,13 +1757,7 @@ function renderRhyme(msg = "", isErr = false) {
       <button class="btn">✍️ Добавить строку</button>
     </form>`;
   }
-  // Администратор видит текст заранее: готовит чтение на финале и может убрать неуместную строку
-  const admin = r.state !== "reveal" && r.lines ? `<section class="panel rhyme-admin">
-      <h2>🛠️ Для администратора · весь текст</h2>
-      <ol>${r.lines.map((l) => `<li><span><span class="muted small">${l.n}.</span> ${esc(l.text)}</span>
-        ${l.id ? `<button class="btn secondary" data-rhyme-del="${esc(l.id)}">✕</button>` : ""}</li>`).join("")}</ol>
-    </section>` : "";
-  body.innerHTML = status + main + admin;
+  body.innerHTML = status + main;
 
   const inp = $("#rhymeText");
   if (inp) {
@@ -2388,9 +2383,22 @@ document.addEventListener("click", (e) => {
 });
 // Высота чата = видимая часть экрана ниже шапки (шапка бывает разной высоты: меню в 1–2 строки,
 // плашка пользователя), минус нижняя панель на телефоне — чтобы строка ввода всегда была видна.
+// С открытой клавиатурой на телефоне чат закрепляется точно по видимой области: iPhone сдвигает страницу
+// под клавиатуру по-своему, и без этого строка ввода уезжала, а на экране оставался пустой фон.
 function fitChat() {
   if (currentView !== "chat") return;
   const box = $(".chat");
+  const vv = window.visualViewport;
+  if (vv && document.body.classList.contains("kb")) {
+    const list = $("#chatList");
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    box.classList.add("pinned");
+    box.style.top = Math.max(0, vv.offsetTop) + "px";
+    box.style.height = Math.floor(vv.height) + "px";
+    if (atEnd) list.scrollTop = list.scrollHeight;
+    return;
+  }
+  if (box.classList.contains("pinned")) { box.classList.remove("pinned"); box.style.top = ""; window.scrollTo(0, 0); }
   const vh = window.visualViewport ? visualViewport.height : innerHeight;
   const top = box.getBoundingClientRect().top + scrollY;
   const bar = $(".tabbar");
@@ -2399,6 +2407,40 @@ function fitChat() {
 }
 addEventListener("resize", fitChat);
 window.visualViewport?.addEventListener("resize", fitChat);
+
+/* ===== Экранная клавиатура на телефоне =====
+   Пока открыта клавиатура: прячем нижнюю панель (она всплывала над клавиатурой и закрывала поле), убираем
+   нижние отступы под неё (из-за них iPhone прокручивал страницу в пустоту) и следим, чтобы поле было видно. */
+const KB_NO = /^(checkbox|radio|button|submit|reset|file|range|color|image|hidden)$/i;
+const isTextField = (el) => !!el && (el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !KB_NO.test(el.type)));
+function keepFieldVisible() {
+  const vv = window.visualViewport, el = document.activeElement;
+  if (!vv || !document.body.classList.contains("kb") || !isTextField(el) || el.closest(".chat.pinned")) return;
+  const r = el.getBoundingClientRect(), top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
+  if (r.top >= top + 8 && r.bottom <= bottom - 8) return;
+  window.scrollBy({ top: r.top - top - Math.max(8, (vv.height - r.height) / 3), behavior: "instant" });
+}
+let kbTimer = null;
+if (touch) {
+  document.addEventListener("focusin", (e) => {
+    if (!isTextField(e.target)) return;
+    clearTimeout(kbTimer);
+    document.body.classList.add("kb");
+    fitChat();
+    setTimeout(keepFieldVisible, 350);
+  });
+  document.addEventListener("focusout", () => {
+    clearTimeout(kbTimer);
+    // Переход между полями — клавиатура не закрывается
+    kbTimer = setTimeout(() => {
+      if (isTextField(document.activeElement)) return;
+      document.body.classList.remove("kb");
+      fitChat();
+    }, 120);
+  });
+  window.visualViewport?.addEventListener("resize", () => setTimeout(keepFieldVisible, 50));
+  window.visualViewport?.addEventListener("scroll", fitChat);
+}
 chatInput.addEventListener("input", () => {
   chatInput.style.height = "auto";
   chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";

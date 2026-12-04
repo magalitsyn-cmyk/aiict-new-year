@@ -723,8 +723,8 @@ async function feastReminders() {
 // Запись rhyme, sk = время + случайный хвост, { uid, text, at }. Первую строку задаёт data.js (RHYME_FIRST).
 // Пишем с RHYME_DAY до конца RHYME_OPEN_DAY - 1, видна только последняя строка — и только тому, кто сейчас может
 // продолжить. Следующую строку человек добавляет, когда после его последней появилось RHYME_GAP строк коллег.
-// Целиком стихотворение открывается всем в 00:00 RHYME_OPEN_DAY (без авторов); администратору — заранее, чтобы
-// подготовить чтение на финале и убрать неуместную строку.
+// Целиком стихотворение открывается всем в 00:00 RHYME_OPEN_DAY (без авторов) — администратору тоже не раньше;
+// после этого администратор может убрать неуместную строку.
 const RHYME_FROM = Date.UTC(D.YEAR, 11, D.RHYME_DAY) - MSK;
 const RHYME_TO = Date.UTC(D.YEAR, 11, D.RHYME_OPEN_DAY) - MSK;
 const RHYME_LEN = 100;
@@ -746,7 +746,7 @@ async function rhymeGet(u) {
     my: lines.filter((l) => l.uid === u.sk).length, wait, lastMine };
   // Последняя строка: продолжающему — чтобы подхватить рифму, автору — чтобы её можно было поправить
   if (state === "open" && (wait === 0 || lastMine)) res.last = last ? last.text : D.RHYME_FIRST;
-  if (state === "reveal" || isAdmin(u)) {
+  if (state === "reveal") {
     res.lines = [{ n: 1, text: D.RHYME_FIRST, first: true },
       ...lines.map((l, i) => ({ n: i + 2, text: l.text, ...(l.uid === u.sk ? { mine: true } : {}),
         ...(isAdmin(u) ? { id: l.sk } : {}) }))];
