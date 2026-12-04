@@ -288,8 +288,8 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("register", { last: "Галицын", first: "Максим", pin: "202612" });
   assert.equal(r.user.admin, true); const admin = r.token;
   // Сообщение Деда Мороза в общий чат — только по секрету
-  r = await call("santa.chat", { secret: "wrong", text: "Хо-хо!" }); assert.equal(r.status, 403);
-  r = await call("santa.chat", { secret: "test-santa-secret", text: "Хо-хо-хо! Сегодня мандарины 🍊" });
+  r = await call("santa.chat", { secret: "wrong", text: "Привет!" }); assert.equal(r.status, 403);
+  r = await call("santa.chat", { secret: "test-santa-secret", text: "Друзья, сегодня мандарины 🍊" });
   assert.equal(r.message.name, "Дед Мороз 🎅"); assert.equal(r.message.uid, "santa");
   r = await call("chat.list", { token: ivan }); assert.ok(r.messages.some((m) => m.uid === "santa" && m.text.includes("мандарины")));
   for (const m of r.messages.filter((m) => m.uid === "santa")) await call("chat.delete", { token: admin, id: m.id });
