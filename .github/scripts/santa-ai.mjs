@@ -71,12 +71,14 @@ function runClaude(prompt) {
     p.on("close", (code) => {
       clearTimeout(timer);
       let j = null; try { j = JSON.parse(out); } catch { /* не JSON */ }
-      const msg = String(j?.result ?? (out || err)).trim();
-      if (code !== 0 || !j || j.is_error) {
-        if (/limit|лимит|quota|rate|overloaded|429/i.test(msg)) return reject(new RateLimit(msg.slice(0, 200)));
-        return reject(new Error(`Claude Code: код ${code}: ${msg.slice(0, 300)}`));
-      }
-      resolve(msg);
+      if (code === 0 && j && !j.is_error && typeof j.result === "string") return resolve(j.result.trim());
+      // Репозиторий публичный: в лог — только причина сбоя, никогда не stdout (там может быть ответ с именем автора).
+      // Ошибки входа и лимитов Claude Code пишет в stderr или в result при is_error — это служебный текст.
+      const errText = j?.is_error && /error|failed|limit|auth|token|quota|overload|429|401|403/i.test(String(j.result)) ? j.result : "";
+      const why = String(errText || err || (j ? `ошибка (${j.subtype || "без подробностей"})` : "ответ не в формате JSON"))
+        .split("\n")[0].slice(0, 200);
+      if (/limit|лимит|quota|rate|overloaded|429/i.test(why)) return reject(new RateLimit(why));
+      reject(new Error(`Claude Code: код ${code}: ${why}`));
     });
     p.stdin.end(prompt);
   });
