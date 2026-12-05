@@ -1,0 +1,54 @@
+name: Santa bell
+
+# Звонок Деду Морозу: раз в 10 минут спрашиваем у сайта, сколько писем ждёт ответа
+# (santa.count — только число, без текстов). Если письма есть — комментарий в служебном PR,
+# на который подписана плановая сессия Claude: она просыпается и отвечает по tools/santa/INSTRUCTIONS.md.
+# Пока писем нет, Claude не запускается вовсе. Звоним не чаще раза в час, чтобы письма шли пачкой.
+
+on:
+  schedule:
+    # 1–28 декабря (UTC); 28-го в 21:00 UTC (полночь МСК) ящик открывается
+    - cron: "*/10 * 1-28 12 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: santa-bell
+  cancel-in-progress: false
+
+env:
+  BELL_PR: "61"
+
+jobs:
+  bell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Сколько писем ждёт ответа
+        id: count
+        run: node .github/scripts/santa-relay.mjs count
+        env:
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          API_URL: ${{ vars.AIICT_API_URL }}
+      - name: Позвонить Деду Морозу
+        if: ${{ steps.count.outputs.waiting != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAITING: ${{ steps.count.outputs.waiting }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since=$(date -u -d '-60 min' +%Y-%m-%dT%H:%M:%SZ)
+          recent=$(gh api "repos/$REPO/issues/$BELL_PR/comments?since=$since&per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]")] | length')
+          if [ "$recent" != "0" ]; then echo "Звонили меньше часа назад — ждём"; exit 0; fi
+          gh api "repos/$REPO/issues/$BELL_PR/comments" -f body="📬 Ждут ответа: $WAITING" --jq .html_url

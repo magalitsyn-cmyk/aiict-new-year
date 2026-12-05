@@ -1,6 +1,7 @@
 // Курьер писем Деда Мороза между сайтом и сессией Claude (см. tools/santa/INSTRUCTIONS.md).
 // Репозиторий публичный: в лог и во входы workflow попадает только шифротекст (backend/seal.js).
 //   node santa-relay.mjs data   — PUBKEY: открытый ключ сессии → печатает конверт с письмами и ключ сервера
+//   node santa-relay.mjs count  — сколько писем ждёт ответа (только число)
 //   node santa-relay.mjs post   — SEALED: конверт с ответами, запечатанный ключом сервера → сохраняет их
 //   node santa-relay.mjs chat   — TEXT: сообщение в общий чат от имени Деда Мороза (объявление, не тайна)
 import crypto from "node:crypto";
@@ -37,6 +38,11 @@ if (mode === "data") {
   console.log(`SANTA_WAITING=${r.waiting}`);
   console.log(`SANTA_SERVER_KEY=${r.serverKey}`);
   console.log(`SANTA_SEALED=${r.sealed}`);
+} else if (mode === "count") {
+  // Только число писем без ответа (без текстов) — для звонка Деду Морозу (santa-bell.yml)
+  const r = await call("santa.count", { ready: true });
+  console.log(`Писем в ящике: ${r.total}, ждут ответа: ${r.waiting}`);
+  if (process.env.GITHUB_OUTPUT) (await import("node:fs")).appendFileSync(process.env.GITHUB_OUTPUT, `waiting=${r.waiting}\n`);
 } else if (mode === "post") {
   const sealed = SEALED.replace(/\s+/g, "");
   if (!B64.test(sealed)) die("SEALED — не base64");
@@ -47,4 +53,4 @@ if (mode === "data") {
   if (!text) die("TEXT — пустое сообщение");
   const r = await call("santa.chat", { text });
   console.log(`SANTA_CHAT=${r.message.id}`);
-} else die("Режим: data, post или chat");
+} else die("Режим: data, count, post или chat");
