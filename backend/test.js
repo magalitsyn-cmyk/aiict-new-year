@@ -151,6 +151,9 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
 
   // Ответы нейросети: GitHub Actions забирает письма и возвращает ответы по секрету
   r = await call("santa.pending", { secret: "wrong" }); assert.equal(r.status, 403, "без секрета нельзя");
+  r = await call("santa.count", { secret: "wrong" }); assert.equal(r.status, 403);
+  r = await call("santa.count", { secret: "test-santa-secret" });
+  assert.equal(r.waiting, 2); assert.equal(r.total, 2); assert.ok(!JSON.stringify(r).includes("GPU"), "в счётчике нет текстов");
   r = await call("santa.pending", { secret: "test-santa-secret" });
   assert.equal(r.letters.length, 2);
   assert.ok(!JSON.stringify(r).includes("Петрова") && !JSON.stringify(r).includes("|"), "наружу не уходят id и имя анонима");

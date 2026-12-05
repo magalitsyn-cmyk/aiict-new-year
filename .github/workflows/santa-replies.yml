@@ -7,8 +7,9 @@ name: Ответы Деда Мороза (Claude)
 
 on:
   schedule:
-    # Каждые 10 минут с 1 по 29 декабря (UTC). Писать и менять письма можно до 28 декабря включительно.
-    - cron: "*/10 * 1-29 12 *"
+    # Каждые 10 минут с 1 по 28 декабря (UTC; 28-го до 21:00 UTC = полночь МСК, когда ящик открывается).
+    # Пустая проверка — один запрос к сайту, Claude не запускается.
+    - cron: "*/10 * 1-28 12 *"
   workflow_dispatch:
     inputs:
       test_letter:
@@ -32,9 +33,21 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # Почти бесплатно: проверка — один запрос к сайту; Claude ставим и зовём только если письма ждут ответа
+      - name: Есть ли новые письма
+        id: check
+        if: ${{ !inputs.test_letter }}
+        run: node .github/scripts/santa-ai.mjs check
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          YC_SECRET_ACCESS_KEY: ${{ secrets.YC_SECRET_ACCESS_KEY }}
+          BUCKET: ${{ vars.YC_BUCKET || 'aiict-new-year' }}
+          API_URL: ${{ vars.AIICT_API_URL }}
       - name: Установка Claude Code
+        if: ${{ inputs.test_letter || steps.check.outputs.waiting != '0' }}
         run: npm install -g @anthropic-ai/claude-code
       - name: Ответы на новые письма
+        if: ${{ inputs.test_letter || steps.check.outputs.waiting != '0' }}
         run: node .github/scripts/santa-ai.mjs
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

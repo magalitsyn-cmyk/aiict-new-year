@@ -4,7 +4,7 @@
 // Запуск: .github/workflows/santa-replies.yml. В лог не пишем ни текст писем, ни ответы (кроме тестового письма).
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,8 @@ const {
 } = process.env;
 
 const die = (msg) => { console.log(`::error::${msg}`); process.exit(1); };
-if (!CLAUDE_CODE_OAUTH_TOKEN) die("Нет секрета CLAUDE_CODE_OAUTH_TOKEN: получите его командой `claude setup-token` и добавьте в Settings → Secrets → Actions");
+const CHECK = process.argv[2] === "check"; // бесплатная проверка: сколько писем ждёт ответа (без текстов)
+if (!CLAUDE_CODE_OAUTH_TOKEN && !CHECK) die("Нет секрета CLAUDE_CODE_OAUTH_TOKEN: получите его командой `claude setup-token` и добавьте в Settings → Secrets → Actions");
 
 // Тот же секрет, что deploy/backend.sh передаёт функции
 const secret = crypto.createHash("sha256")
@@ -107,6 +108,14 @@ const call = async (action, data) => {
   return j;
 };
 
+if (CHECK) {
+  const { waiting, total } = await call("santa.count", { ready: !!CLAUDE_CODE_OAUTH_TOKEN });
+  const run = CLAUDE_CODE_OAUTH_TOKEN ? waiting : 0;
+  console.log(`Писем в ящике: ${total}, ждут ответа: ${waiting}`);
+  if (!CLAUDE_CODE_OAUTH_TOKEN && waiting) console.log("::warning::Нет секрета CLAUDE_CODE_OAUTH_TOKEN — Claude не запускаем");
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `waiting=${run}\n`);
+  process.exit(0);
+}
 const { letters, total } = await call("santa.pending", { limit: Number(BATCH) });
 console.log(`Писем в ящике: ${total}, ждут ответа: ${letters.length}, модель: ${SANTA_MODEL}`);
 const replies = [];
