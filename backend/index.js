@@ -1529,6 +1529,14 @@ async function getSantaKeys() {
   return santaKeys;
 }
 const letterRef = (l) => crypto.createHmac("sha256", SANTA_SECRET).update("letter:" + l.sk).digest("hex").slice(0, 24);
+// Дешёвая проверка для GitHub Actions: только число писем без ответа, без текстов.
+// ready — у бота есть токен Claude: тогда отмечаем «за письмами заходят», и автор видит «Ожидаю ответа».
+async function santaCount(req) {
+  requireSanta(req);
+  if (req.ready) await store.put({ pk: "config", sk: "santa", at: Date.now() });
+  const all = await store.query("letter");
+  return { total: all.length, waiting: all.filter((l) => !(l.ai && l.aiFor === letterHash(l))).length };
+}
 async function santaPending(req) {
   requireSanta(req);
   await store.put({ pk: "config", sk: "santa", at: Date.now() });
@@ -1635,6 +1643,7 @@ async function route(req, ip) {
   if (a === "login") return login(req, ip);
   if (a === "passkey.loginOptions") return passkeyLoginOptions();
   if (a === "passkey.login") return passkeyLogin(req, ip);
+  if (a === "santa.count") return santaCount(req);
   if (a === "santa.pending") return santaPending(req);
   if (a === "santa.save") return santaSave(req);
   if (a === "santa.chat") return santaChat(req);
