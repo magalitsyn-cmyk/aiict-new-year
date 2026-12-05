@@ -1,14 +1,14 @@
 name: Santa bell
 
-# Звонок Деду Морозу: раз в 10 минут спрашиваем у сайта, сколько писем ждёт ответа
+# Звонок Деду Морозу: раз в день в 19:00 МСК спрашиваем у сайта, сколько писем ждёт ответа
 # (santa.count — только число, без текстов). Если письма есть — комментарий в служебном PR,
 # на который подписана плановая сессия Claude: она просыпается и отвечает по tools/santa/INSTRUCTIONS.md.
-# Пока писем нет, Claude не запускается вовсе. Звоним не чаще раза в час, чтобы письма шли пачкой.
+# Нет писем — Claude не запускается вовсе. Есть — один звонок в день, все письма разбираются пачкой.
 
 on:
   schedule:
-    # 1–28 декабря (UTC); 28-го в 21:00 UTC (полночь МСК) ящик открывается
-    - cron: "*/10 * 1-28 12 *"
+    # 19:00 МСК (16:00 UTC), 1–28 декабря; 29-го ящик открывается
+    - cron: "0 16 1-28 12 *"
   workflow_dispatch:
 
 permissions:
@@ -47,8 +47,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          since=$(date -u -d '-60 min' +%Y-%m-%dT%H:%M:%SZ)
+          since=$(date -u -d '-6 hours' +%Y-%m-%dT%H:%M:%SZ)
           recent=$(gh api "repos/$REPO/issues/$BELL_PR/comments?since=$since&per_page=100" \
             --jq '[.[] | select(.user.login == "github-actions[bot]")] | length')
-          if [ "$recent" != "0" ]; then echo "Звонили меньше часа назад — ждём"; exit 0; fi
+          if [ "$recent" != "0" ]; then echo "Сегодня уже звонили — ждём"; exit 0; fi
           gh api "repos/$REPO/issues/$BELL_PR/comments" -f body="📬 Ждут ответа: $WAITING" --jq .html_url
