@@ -678,7 +678,7 @@ function renderQuiz(msg = "", isErr = false) {
       </section>
       ${quizBoardHtml(r)}`;
     $("#quizPromise").addEventListener("change", (e) => { $("#quizStart").disabled = !e.target.checked; });
-    $("#quizStart").addEventListener("click", startQuiz);
+    $("#quizStart").addEventListener("click", confirmQuizStart);
     return;
   }
   // Идёт викторина: текущий вопрос
@@ -705,6 +705,23 @@ function renderQuiz(msg = "", isErr = false) {
   };
   tick();
   quizTimer = setInterval(tick, 100);
+}
+// Перед началом — последнее предупреждение: второго шанса не будет
+function confirmQuizStart() {
+  const sec = Math.round((quizState?.limit || 20000) / 1000), total = quizState?.total || 10;
+  $("#sheetBody").innerHTML = `
+    <div class="s-emoji">⚠️</div>
+    <h3>Внимание!</h3>
+    <p>Конкурс можно пройти <b>только один раз</b>. Второго шанса не будет.</p>
+    <p>Потребуется <b>3 минуты</b> свободного времени: ${total} вопросов по ${sec} секунд.</p>
+    <div class="actions">
+      <button class="btn" id="quizGo">Начать тест</button>
+      <button class="btn secondary" id="quizLater">Пройду позже</button>
+    </div>`;
+  const dlg = $("#sheet");
+  if (!dlg.open) dlg.showModal();
+  $("#quizGo").onclick = () => { dlg.close(); startQuiz(); };
+  $("#quizLater").onclick = () => { dlg.close(); location.hash = "#calendar"; };
 }
 async function startQuiz() {
   $("#quizStart").disabled = true;
