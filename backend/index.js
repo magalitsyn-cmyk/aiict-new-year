@@ -1186,7 +1186,8 @@ async function kidsList(u) {
   const myGuess = guesses.find((g) => g.sk === u.sk)?.map || {};
   // Порядок фото — по случайному pid: по нему не восстановить ни автора, ни время загрузки
   const order = [...ready].sort((a, b) => (a.pid < b.pid ? -1 : 1));
-  const candidates = ready.map((k) => ({ id: k.sk, name: names.get(k.sk) })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  // Выбирать можно из всех зарегистрированных, а не только из загрузивших фото — так угадать сложнее
+  const candidates = users.map((x) => ({ id: x.sk, name: names.get(x.sk) })).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   if (phase === "guess") {
     return { ...base, candidates, photos: order.map((k) => ({
       id: k.pid, url: photoStorage.publicUrl(k.key), mine: k.sk === u.sk, guess: k.sk === u.sk ? null : myGuess[k.pid] || null,
@@ -1267,7 +1268,7 @@ async function kidsGuess(u, { id, who }) {
   if (!who) delete g.map[target.pid];
   else {
     if (String(who) === u.sk) fail(400, "Своё фото вы уже знаете 🙂");
-    if (!kids.some((k) => k.sk === String(who))) fail(400, "Этот коллега не загружал фото");
+    if (!(await store.get("user", String(who)))) fail(400, "Такого участника нет");
     g.map[target.pid] = String(who);
   }
   g.at = Date.now();

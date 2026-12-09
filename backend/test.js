@@ -590,8 +590,15 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     r = await call("kids.list", { token: maria });
     assert.equal(r.phase, "guess"); assert.equal(r.photos.length, 3);
     assert.ok(!JSON.stringify(r.photos).match(/иван|петрова|сидоров|Иванов|Петрова|Сидоров/), "у фото нет владельцев");
-    assert.deepEqual(r.candidates.map((c) => c.name), ["Иванов Иван", "Петрова Мария", "Сидоров-Белый Олег"]);
+    const allUsers = await store.query("user");
+    assert.equal(r.candidates.length, allUsers.length, "выбирают из всех зарегистрированных, а не только из загрузивших");
+    for (const n of ["Иванов Иван", "Петрова Мария", "Сидоров-Белый Олег"]) assert.ok(r.candidates.some((c) => c.name === n));
     const mineM = r.photos.find((p) => p.mine), others = r.photos.filter((p) => !p.mine);
+    const noPhoto = allUsers.find((x) => ![ivanId, mariaId, olegId].includes(x.sk) && x.sk !== mariaId);
+    if (noPhoto) {
+      r = await call("kids.guess", { token: maria, id: others[0].id, who: noPhoto.sk }); assert.equal(r.status, 200, "можно назвать того, кто фото не загружал");
+    }
+    r = await call("kids.guess", { token: maria, id: others[0].id, who: "нет|такого" }); assert.equal(r.status, 400, "незарегистрированного назвать нельзя");
     r = await call("kids.guess", { token: maria, id: mineM.id, who: ivanId }); assert.equal(r.status, 400, "своё не угадывают");
     r = await call("kids.delete", { token: maria }); assert.equal(r.status, 403, "после открытия своё не удалить");
     r = await call("kids.upload", { token: maria, type: "image/jpeg" }); assert.equal(r.status, 403, "после открытия не заменить");
