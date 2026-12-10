@@ -263,7 +263,37 @@ const Q = [
     fact: "После статьи Павла Постышева в «Правде» в декабре 1935 года ёлка вернулась, но уже как новогодняя, а не рождественская." },
 ];
 
-const BY_ID = new Map(Q.map((q) => [q.id, q]));
+// Банк вопросов: набор для участника, показ без ответа, проверка. Используется и в других викторинах (backend/kino.js).
+function createBank({ Q, perUser = PER_USER, picPerUser = PIC_PER_USER, limit = LIMIT_MS, grace = GRACE_MS }) {
+  const BY_ID = new Map(Q.map((q) => [q.id, q]));
+  // Набор для участника: picPerUser с картинками + остальные без, темы не повторяются.
+  // Возвращает [{ id, perm }], где perm — порядок вариантов (perm[k] — индекс в q.o).
+  function pickSet() {
+    const topics = new Set();
+    const take = (list, n) => {
+      const out = [];
+      for (const q of shuffle(list)) {
+        if (out.length >= n) break;
+        if (topics.has(q.topic)) continue;
+        topics.add(q.topic);
+        out.push(q);
+      }
+      return out;
+    };
+    const pics = take(Q.filter((q) => q.pic), picPerUser);
+    const texts = take(Q.filter((q) => !q.pic), perUser - pics.length);
+    return shuffle([...pics, ...texts]).map((q) => ({ id: q.id, perm: shuffle([0, 1, 2, 3]) }));
+  }
+  // Вопрос для показа — без правильного ответа
+  function publicQuestion(item) {
+    const q = BY_ID.get(item.id);
+    return { text: q.q, pic: q.pic || null, opts: item.perm.map((k) => q.o[k]) };
+  }
+  // Индекс правильного варианта в перемешанном порядке
+  const correctIndex = (item) => item.perm.indexOf(0);
+  const factOf = (item) => BY_ID.get(item.id).fact;
+  return { Q, PER_USER: perUser, PIC_PER_USER: picPerUser, LIMIT_MS: limit, GRACE_MS: grace, pickSet, publicQuestion, correctIndex, factOf, BY_ID };
+}
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -274,32 +304,4 @@ function shuffle(arr) {
   return a;
 }
 
-// Набор для участника: PIC_PER_USER с картинками + остальные без, темы не повторяются.
-// Возвращает [{ id, perm }], где perm — порядок вариантов (perm[k] — индекс в q.o).
-function pickSet() {
-  const topics = new Set();
-  const take = (list, n) => {
-    const out = [];
-    for (const q of shuffle(list)) {
-      if (out.length >= n) break;
-      if (topics.has(q.topic)) continue;
-      topics.add(q.topic);
-      out.push(q);
-    }
-    return out;
-  };
-  const pics = take(Q.filter((q) => q.pic), PIC_PER_USER);
-  const texts = take(Q.filter((q) => !q.pic), PER_USER - pics.length);
-  return shuffle([...pics, ...texts]).map((q) => ({ id: q.id, perm: shuffle([0, 1, 2, 3]) }));
-}
-
-// Вопрос для показа — без правильного ответа
-function publicQuestion(item) {
-  const q = BY_ID.get(item.id);
-  return { text: q.q, pic: q.pic || null, opts: item.perm.map((k) => q.o[k]) };
-}
-// Индекс правильного варианта в перемешанном порядке
-const correctIndex = (item) => item.perm.indexOf(0);
-const factOf = (item) => BY_ID.get(item.id).fact;
-
-module.exports = { Q, PER_USER, LIMIT_MS, GRACE_MS, pickSet, publicQuestion, correctIndex, factOf, BY_ID };
+module.exports = { ...createBank({ Q }), createBank, shuffle };
