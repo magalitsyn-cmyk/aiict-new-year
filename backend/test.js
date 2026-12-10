@@ -744,6 +744,7 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     const Kino = require("./kino.js");
     assert.ok(Kino.Q.length >= 80, "в кино-викторине не меньше 80 вопросов");
     assert.equal(new Set(Kino.Q.map((q) => q.id)).size, Kino.Q.length, "id вопросов уникальны");
+    for (const q of Kino.Q.filter((x) => x.img)) assert.ok(require("fs").existsSync(require("path").join(__dirname, "..", q.img)), q.img);
     for (const q of Kino.Q) { assert.equal(q.o.length, 4, q.id); assert.equal(new Set(q.o).size, 4, q.id); assert.ok(q.topic && q.q && q.fact, q.id); }
     r = await call("kino.get", { token: maria }); assert.equal(r.state, "soon"); assert.equal(r.status, "new");
     r = await call("kino.start", { token: maria, promise: true }); assert.equal(r.status, 403);
@@ -751,7 +752,9 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     r = await call("kino.start", { token: maria, promise: true });
     assert.equal(r.status, "running"); assert.equal(r.q.opts.length, 4);
     const rec = await store.get("kino", "петрова|мария");
-    assert.equal(rec.qs.length, 10); assert.equal(rec.qs.filter((x) => Kino.BY_ID.get(x.id).pic).length, 3);
+    assert.equal(rec.qs.length, 10);
+    assert.equal(rec.qs.filter((x) => Kino.BY_ID.get(x.id).img).length, 2, "2 настоящих кадра");
+    assert.equal(rec.qs.filter((x) => Kino.BY_ID.get(x.id).pic).length, 1, "1 кадр из эмодзи");
     assert.equal(new Set(rec.qs.map((x) => Kino.BY_ID.get(x.id).topic)).size, 10, "фильмы не повторяются");
     for (let i = 0; i < 10; i++) r = await call("kino.answer", { token: maria, i, choice: Kino.correctIndex(rec.qs[i]) });
     assert.equal(r.status, "done"); assert.equal(r.score, 10); assert.equal(r.board.length, 1);
