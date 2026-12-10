@@ -34,6 +34,7 @@
       <a href="#rhyme" data-view="rhyme" data-api>📜 Рифмоплёт</a>
       <a href="#kids" data-view="kids" data-api>👶 Угадайка</a>
       <a href="#quiz" data-view="quiz" data-api>🌍 Викторина</a>
+      <a href="#kino" data-view="kino" data-api>🎬 Кино</a>
       <a href="#flakes" data-view="flakes" data-api>❄️ Снежинки</a>
       <a href="#trees" data-view="trees" data-api>🎄 Ёлки</a>
       <a href="#board" data-view="board" data-api>🏆 Доска</a>
@@ -89,6 +90,7 @@
         <a class="tile t-flakes" href="#flakes" data-api><span class="t-ico">❄️</span><b>Снежинки</b><small id="tFlakes">Анонимное голосование</small></a>
         <a class="tile t-kids" href="#kids" data-api><span class="t-ico">👶</span><b>Угадай, кто это</b><small id="tKids">Детские фото с утренника</small></a>
         <a class="tile t-quiz" href="#quiz" data-api><span class="t-ico">🌍</span><b>Викторина</b><small id="tQuiz">Новый год по всему миру</small></a>
+        <a class="tile t-kino" href="#kino" data-api><span class="t-ico">🎬</span><b>Кино-викторина</b><small id="tKino">Цитаты из новогодних фильмов</small></a>
         <a class="tile t-trees" href="#trees" data-api><span class="t-ico">🎄</span><b>Ёлки</b><small id="tTrees">Ёлка из подручного</small></a>
         <a class="tile t-board" href="#board" data-api><span class="t-ico">🏆</span><b>Доска итогов</b><small id="tBoard">Чем я горжусь в 2026 году</small></a>
         <a class="tile t-vote" href="#vote" data-api><span class="t-ico">🗳️</span><b>Выборы</b><small id="tVote">Дед Мороз и Снегурочка</small></a>
@@ -177,6 +179,21 @@
         <p class="muted" id="quizDates"></p>
       </section>
       <div id="quizBody"></div>
+    </div>
+  </div>
+
+  <!-- Кино-викторина -->
+  <div class="view" id="view-kino" hidden>
+    <div class="narrow">
+      <section class="panel intro" id="kinoIntro">
+        <div class="intro-art"><span class="quiz-globe" aria-hidden="true">🎬</span></div>
+        <h2 class="view-title">Новогоднее кино и сказки</h2>
+        <p>Узнаете «Иронию судьбы» по одной фразе, а «Морозко» — по кадру из эмодзи? Цитаты, песни и герои
+          русских новогодних фильмов, мультфильмов и сказок. У каждого <b>свои 10 вопросов</b> из банка в 90,
+          часть из них — «угадайте фильм по кадру». Побеждает главный киноман Центра!</p>
+        <p class="muted" id="kinoDates"></p>
+      </section>
+      <div id="kinoBody"></div>
     </div>
   </div>
 

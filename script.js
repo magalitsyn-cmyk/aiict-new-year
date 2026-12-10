@@ -1,6 +1,6 @@
 "use strict";
 
-const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KOMPL_DAY,
+const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KINO_DAY, KINO_END_TIME, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
   FEAST_DAY, FEAST_LOCK, FEAST_CATS,
   RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
@@ -46,7 +46,7 @@ const stateOf = (day) => {
   const t = dateOf(day).getTime();
   return t === TODAY.getTime() ? "today" : t < TODAY.getTime() ? "past" : "future";
 };
-const LINKS = { quiz: "🌍 Пройти викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку", feast: "🥗 Новогодний стол" };
+const LINKS = { quiz: "🌍 Пройти викторину", kino: "🎬 Пройти кино-викторину", vote: "🗳️ Голосовать", mail: "✉️ Написать письмо", playlist: "🎶 Добавить песню", photos: "📸 Фотоальбом и голосование", kids: "👶 Угадать, кто это", trees: "🎄 Альбом ёлок", flakes: "❄️ Снежинки и голосование", kompl: "💌 Тянуть жребий", oscar: "🏅 Голосовать за «Оскар»", darts: "🎯 Таблица турнира", board: "🏆 Приклеить стикер", rhyme: "📜 Написать строку", feast: "🥗 Новогодний стол" };
 const linkBtn = (day, cls = "btn link-btn") => (!day.link || !API ? ""
   : day.link === "mail" ? `<span class="mail-btn" data-mail-btn="${cls}">${mailBtnHtml(cls)}</span>` : `<a class="${cls}" href="#${day.link}">${LINKS[day.link]}</a>`);
 // Письма Деду Морозу на карточке дня: пока ответа нет — «Ожидаю ответа», есть ответ — «Прочитать ответ»
@@ -307,13 +307,13 @@ function afterLogin() {
 function setAdminLinks(on) { $$("[data-admin]").forEach((el) => { el.hidden = !on; }); }
 
 /* ===== Разделы ===== */
-const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "board", "vote", "oscar", "darts", "feast", "mail", "kompl", "budget", "chat", "profile", "admin"];
+const VIEWS = ["calendar", "playlist", "photos", "trees", "flakes", "rhyme", "kids", "quiz", "kino", "board", "vote", "oscar", "darts", "feast", "mail", "kompl", "budget", "chat", "profile", "admin"];
 let currentView = "calendar";
 function showView(v) {
   if (!VIEWS.includes(v) || (v !== "calendar" && (!API || !session))) v = "calendar";
   if (v === "admin" && !session.user.admin) v = "calendar";
   if (session?.user?.mustChange && v !== "calendar") v = "profile";
-  if (v !== "quiz") stopQuizTimer();
+  for (const k in quizzes) if (v !== k) quizzes[k].stop();
   currentView = v;
   VIEWS.forEach((name) => { $(`#view-${name}`).hidden = name !== v; });
   // В нижнем меню нет «Ёлок» и «Снежинок» — на их странице подсвечивается «Фото»
@@ -324,7 +324,7 @@ function showView(v) {
   if (v === "photos" || v === "trees" || v === "flakes") loadPhotos(v);
   if (v === "rhyme") loadRhyme();
   if (v === "kids") loadKids();
-  if (v === "quiz") loadQuiz();
+  if (quizzes[v]) quizzes[v].load();
   if (v === "board") loadBoard();
   if (v === "vote") loadVote();
   if (v === "oscar") loadOscar();
@@ -457,13 +457,7 @@ function renderTiles() {
       : k.phase === "guess" ? `Угадайте, кто это · ответы в ${KIDS_REVEAL_TIME}` : "🏆 Ответы открыты",
       k.phase === "upload" ? !k.mine : k.phase === "guess" && k.photos.some((p) => !p.mine && !p.guess));
   }
-  if (quizState) {
-    const q = quizState;
-    const me = q.board.find((r) => r.me);
-    set("#tQuiz", q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me?.dq ? " · дисквалификация" : me ? ` · ${me.place} место` : ""}`
-      : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
-      : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_TIME}`, q.state === "open" && q.status !== "done");
-  }
+  for (const qz of Object.values(quizzes)) { const t = qz.tileText(); if (t) set(qz.tile, ...t); }
   if (rhymeState) {
     const r = rhymeState;
     set("#tRhyme", r.state === "soon" ? `Начнём ${RHYME_DAY} декабря` : r.state === "reveal" ? `📜 Стихотворение целиком · ${r.count} ${plural(r.count, ["строка", "строки", "строк"])}`
@@ -517,8 +511,8 @@ function renderTiles() {
 }
 async function loadTiles() {
   if (!API || !session) return;
-  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh, bu, fe] = await Promise.allSettled([api("song.list"), api("photo.list"),
-    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get"), api("budget.list"), api("feast.get")]);
+  const [pl, ph, tr, vo, ma, qz, ki, ko, bo, os, da, fl, rh, bu, fe, kn] = await Promise.allSettled([api("song.list"), api("photo.list"),
+    api("photo.list", { album: "trees" }), api("vote.get"), api("letter.get"), api("quiz.get"), api("kids.list"), api("kompl.get"), api("board.list"), api("oscar.get"), api("darts.get"), api("photo.list", { album: "flakes" }), api("rhyme.get"), api("budget.list"), api("feast.get"), api("kino.get")]);
   if (bu.status === "fulfilled") budgetState = bu.value;
   if (fe.status === "fulfilled") feastState = fe.value;
   if (rh.status === "fulfilled") rhymeState = rh.value;
@@ -526,7 +520,8 @@ async function loadTiles() {
   if (os.status === "fulfilled") oscarState = os.value;
   if (da.status === "fulfilled") dartsState = da.value;
   if (bo.status === "fulfilled") boardState = bo.value;
-  if (qz.status === "fulfilled") quizState = qz.value;
+  if (qz.status === "fulfilled") quizzes.quiz.Q.state = qz.value;
+  if (kn.status === "fulfilled") quizzes.kino.Q.state = kn.value;
   if (ki.status === "fulfilled") kidsState = ki.value;
   if (pl.status === "fulfilled") plState = pl.value;
   if (ph.status === "fulfilled") albums.photos.state = ph.value;
@@ -603,163 +598,181 @@ function downloadIcs(days, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/* ===== Викторина «Новый год по всему миру» ===== */
-$("#quizDates").textContent = `Только ${QUIZ_DAY} декабря, до ${QUIZ_END_TIME} (по Москве). В ${QUIZ_END_TIME} выбираем победителя! Пройти можно один раз.`;
-let quizState = null;
-let quizTimer = null;
-let quizBusy = false;
+/* ===== Викторины: «Новый год по всему миру» и «Новогоднее кино и сказки» ===== */
+// Обе устроены одинаково, отличаются API (quiz.* / kino.*), днём, тайлом и текстами.
 const QL = "АБВГ";
 const fmtSec = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} с`;
-
-function stopQuizTimer() { clearInterval(quizTimer); quizTimer = null; }
-async function loadQuiz() {
-  const body = $("#quizBody");
-  if (!quizState) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
-  try { quizState = await api("quiz.get"); renderQuiz(); }
-  catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
-}
-function quizBoardHtml(r) {
-  if (!r.board.length) return `<section class="panel"><h3>🏆 Таблица лидеров</h3><p class="muted">Пока никто не закончил викторину. Будьте первым!</p></section>`;
-  const medal = (p) => (p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}.`);
-  return `<section class="panel"><h3>🏆 Таблица лидеров</h3>
-    <ol class="qboard">${r.board.map((b) => b.dq ? `<li class="dq ${b.me ? "me" : ""}">
-      <span class="qb-place">🚫</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}<span class="qb-dq">Дисквалифицирован: ${esc(b.dq)}</span></span>
-      <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>` : `<li class="${b.place === 1 ? "win" : ""} ${b.me ? "me" : ""}">
-      <span class="qb-place">${medal(b.place)}</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}</span>
-      <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>`).join("")}</ol>
-    <p class="muted small">При равных баллах выше тот, кто ответил быстрее.${r.playing ? ` Сейчас проходят: ${r.playing}.` : ""}</p>
-  </section>`;
-}
-function quizReviewHtml(list) {
-  return `<section class="panel"><h3>Разбор ваших вопросов</h3><ol class="qreview">${list.map((q) => `<li>
-      <p class="qr-q">${q.ok ? "✅" : "❌"} ${esc(q.text)}</p>
-      ${q.pic ? `<p class="qr-pic">${esc(q.pic)}</p>` : ""}
-      <p class="small">Правильно: <b>${esc(q.opts[q.correct])}</b>${!q.ok ? ` · ваш ответ: ${q.chosen >= 0 ? esc(q.opts[q.chosen]) : "время вышло"}` : ""}</p>
-      <p class="muted small">${esc(q.fact)}</p></li>`).join("")}</ol></section>`;
-}
-function renderQuiz(msg = "", isErr = false) {
-  stopQuizTimer();
-  const r = quizState;
-  const body = $("#quizBody");
-  $("#quizIntro").hidden = r.status === "running";
-  if (r.status === "done") {
-    const me = r.board.find((b) => b.me);
-    const verdict = r.score >= 9 ? "Настоящий знаток мировых традиций! 🎓" : r.score >= 7 ? "Отличный результат! 🎉"
-      : r.score >= 4 ? "Неплохо! Теперь вы знаете ещё больше 🌍" : "Зато теперь вы знаете много нового 🎄";
-    body.innerHTML = `<section class="panel center qresult">
-        <p class="qres-score">${r.score} <small>из ${r.total}</small></p>
-        <p>${verdict}</p>
-        <p class="muted small">Время: ${fmtSec(r.ms)}${me?.dq ? ` · дисквалифицирован: ${esc(me.dq)}` : me ? ` · место: ${me.place} из ${r.board.filter((b) => !b.dq).length}` : ""}</p>
-      </section>
-      ${quizBoardHtml(r)}${quizReviewHtml(r.review)}`;
-    return;
+function makeQuiz({ key, day, end, tile, idle, verdicts }) {
+  const Q = { state: null, timer: null, busy: false };
+  const el = (s) => $(`#${key}${s}`);
+  el("Dates").textContent = `Только ${day} декабря, до ${end} (по Москве). В ${end} выбираем победителя! Пройти можно один раз.`;
+  const stop = () => { clearInterval(Q.timer); Q.timer = null; };
+  async function load() {
+    const body = el("Body");
+    if (!Q.state) body.innerHTML = `<p class="muted center">Загрузка…</p>`;
+    try { Q.state = await api(`${key}.get`); render(); }
+    catch (e) { body.innerHTML = `<p class="error center">${esc(e.message)}</p>`; }
   }
-  if (r.state === "soon") {
-    body.innerHTML = `<section class="panel center"><p>⏳ Викторина откроется <b>${QUIZ_DAY} декабря</b>.</p></section>`;
-    return;
-  }
-  if (r.status === "new" && r.state === "closed") {
-    body.innerHTML = `<p class="center">Викторина завершена, итоги подведены в ${QUIZ_END_TIME}.</p>${quizBoardHtml(r)}`;
-    return;
-  }
-  if (r.status === "new") {
-    body.innerHTML = `<section class="panel qrules">
-        <h3>Правила</h3>
-        <ul>
-          <li>10 вопросов, у каждого свои. Часть вопросов с картинками.</li>
-          <li>На каждый вопрос <b>${Math.round(r.limit / 1000)} секунд</b>. Не успели — ответ не засчитывается.</li>
-          <li>Пройти викторину можно <b>только один раз</b>, начать заново нельзя.</li>
-          <li>Начать можно <b>до ${QUIZ_END_TIME}</b>. В ${QUIZ_END_TIME} подводим итоги и выбираем победителя.</li>
-          <li>Побеждает тот, у кого больше правильных ответов, а при равенстве — кто ответил быстрее.</li>
-        </ul>
-        <div class="qhonest">🤝 <b>Честная игра:</b> не пользуйтесь интернетом, поисковиками, нейросетями и подсказками коллег.
-          Полагайтесь только на свои знания и интуицию — так мы узнаем, кто у нас самый эрудированный!</div>
-        <label class="check"><input type="checkbox" id="quizPromise"> Обещаю отвечать сам(а), без интернета и подсказок</label>
-        <button class="btn wide" id="quizStart" disabled>Начать викторину</button>
-        <p class="${isErr ? "error" : "ok"} center" role="status">${esc(msg)}</p>
-      </section>
-      ${quizBoardHtml(r)}`;
-    $("#quizPromise").addEventListener("change", (e) => { $("#quizStart").disabled = !e.target.checked; });
-    $("#quizStart").addEventListener("click", confirmQuizStart);
-    return;
-  }
-  // Идёт викторина: текущий вопрос
-  const q = r.q;
-  body.innerHTML = `<section class="panel qcard">
-      <div class="qhead"><span class="muted">Вопрос ${r.i + 1} из ${r.total}</span><span class="qtime" id="quizTime"></span></div>
-      <div class="qbar"><span id="quizBar"></span></div>
-      ${q.pic ? `<p class="qpic" role="img" aria-label="Картинка к вопросу">${esc(q.pic)}</p>` : ""}
-      <h3 class="qtext">${esc(q.text)}</h3>
-      <div class="qopts">${q.opts.map((o, k) => `<button class="qopt" data-qopt="${k}"><span class="ql">${QL[k]}</span><span>${esc(o)}</span></button>`).join("")}</div>
-      <p class="muted small center">🤝 Только знания и интуиция — без интернета</p>
+  function boardHtml(r) {
+    if (!r.board.length) return `<section class="panel"><h3>🏆 Таблица лидеров</h3><p class="muted">Пока никто не закончил викторину. Будьте первым!</p></section>`;
+    const medal = (p) => (p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}.`);
+    return `<section class="panel"><h3>🏆 Таблица лидеров</h3>
+      <ol class="qboard">${r.board.map((b) => b.dq ? `<li class="dq ${b.me ? "me" : ""}">
+        <span class="qb-place">🚫</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}<span class="qb-dq">Дисквалифицирован: ${esc(b.dq)}</span></span>
+        <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>` : `<li class="${b.place === 1 ? "win" : ""} ${b.me ? "me" : ""}">
+        <span class="qb-place">${medal(b.place)}</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}</span>
+        <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>`).join("")}</ol>
+      <p class="muted small">При равных баллах выше тот, кто ответил быстрее.${r.playing ? ` Сейчас проходят: ${r.playing}.` : ""}</p>
     </section>`;
-  $$("[data-qopt]").forEach((b) => b.addEventListener("click", () => answerQuiz(Number(b.dataset.qopt))));
-  const end = Date.now() + r.left;
-  const tick = () => {
-    const left = Math.max(0, end - Date.now());
-    const t = $("#quizTime"), bar = $("#quizBar");
-    if (!t) return stopQuizTimer();
-    t.textContent = `⏱ ${Math.ceil(left / 1000)}`;
-    t.classList.toggle("hurry", left < 5000);
-    bar.style.width = `${(left / r.limit) * 100}%`;
-    bar.classList.toggle("hurry", left < 5000);
-    if (left <= 0) { stopQuizTimer(); answerQuiz(-1); }
-  };
-  tick();
-  quizTimer = setInterval(tick, 100);
+  }
+  function reviewHtml(list) {
+    return `<section class="panel"><h3>Разбор ваших вопросов</h3><ol class="qreview">${list.map((q) => `<li>
+        <p class="qr-q">${q.ok ? "✅" : "❌"} ${esc(q.text)}</p>
+        ${q.pic ? `<p class="qr-pic">${esc(q.pic)}</p>` : ""}
+        <p class="small">Правильно: <b>${esc(q.opts[q.correct])}</b>${!q.ok ? ` · ваш ответ: ${q.chosen >= 0 ? esc(q.opts[q.chosen]) : "время вышло"}` : ""}</p>
+        <p class="muted small">${esc(q.fact)}</p></li>`).join("")}</ol></section>`;
+  }
+  function render(msg = "", isErr = false) {
+    stop();
+    const r = Q.state;
+    const body = el("Body");
+    el("Intro").hidden = r.status === "running";
+    if (r.status === "done") {
+      const me = r.board.find((b) => b.me);
+      const verdict = r.score >= 9 ? verdicts[0] : r.score >= 7 ? verdicts[1] : r.score >= 4 ? verdicts[2] : verdicts[3];
+      body.innerHTML = `<section class="panel center qresult">
+          <p class="qres-score">${r.score} <small>из ${r.total}</small></p>
+          <p>${verdict}</p>
+          <p class="muted small">Время: ${fmtSec(r.ms)}${me?.dq ? ` · дисквалифицирован: ${esc(me.dq)}` : me ? ` · место: ${me.place} из ${r.board.filter((b) => !b.dq).length}` : ""}</p>
+        </section>
+        ${boardHtml(r)}${reviewHtml(r.review)}`;
+      return;
+    }
+    if (r.state === "soon") {
+      body.innerHTML = `<section class="panel center"><p>⏳ Викторина откроется <b>${day} декабря</b>.</p></section>`;
+      return;
+    }
+    if (r.status === "new" && r.state === "closed") {
+      body.innerHTML = `<p class="center">Викторина завершена, итоги подведены в ${end}.</p>${boardHtml(r)}`;
+      return;
+    }
+    if (r.status === "new") {
+      body.innerHTML = `<section class="panel qrules">
+          <h3>Правила</h3>
+          <ul>
+            <li>${r.total} вопросов, у каждого свои. Часть вопросов с картинками.</li>
+            <li>На каждый вопрос <b>${Math.round(r.limit / 1000)} секунд</b>. Не успели — ответ не засчитывается.</li>
+            <li>Пройти викторину можно <b>только один раз</b>, начать заново нельзя.</li>
+            <li>Начать можно <b>до ${end}</b>. В ${end} подводим итоги и выбираем победителя.</li>
+            <li>Побеждает тот, у кого больше правильных ответов, а при равенстве — кто ответил быстрее.</li>
+          </ul>
+          <div class="qhonest">🤝 <b>Честная игра:</b> не пользуйтесь интернетом, поисковиками, нейросетями и подсказками коллег.
+            Полагайтесь только на свои знания и интуицию — так мы узнаем, кто у нас самый эрудированный!</div>
+          <label class="check"><input type="checkbox" id="${key}Promise"> Обещаю отвечать сам(а), без интернета и подсказок</label>
+          <button class="btn wide" id="${key}Start" disabled>Начать викторину</button>
+          <p class="${isErr ? "error" : "ok"} center" role="status">${esc(msg)}</p>
+        </section>
+        ${boardHtml(r)}`;
+      el("Promise").addEventListener("change", (e) => { el("Start").disabled = !e.target.checked; });
+      el("Start").addEventListener("click", confirmStart);
+      return;
+    }
+    // Идёт викторина: текущий вопрос
+    const q = r.q;
+    body.innerHTML = `<section class="panel qcard">
+        <div class="qhead"><span class="muted">Вопрос ${r.i + 1} из ${r.total}</span><span class="qtime" id="${key}Time"></span></div>
+        <div class="qbar"><span id="${key}Bar"></span></div>
+        ${q.pic ? `<p class="qpic" role="img" aria-label="Картинка к вопросу">${esc(q.pic)}</p>` : ""}
+        <h3 class="qtext">${esc(q.text)}</h3>
+        <div class="qopts">${q.opts.map((o, k) => `<button class="qopt" data-qopt="${k}"><span class="ql">${QL[k]}</span><span>${esc(o)}</span></button>`).join("")}</div>
+        <p class="muted small center">🤝 Только знания и интуиция — без интернета</p>
+      </section>`;
+    body.querySelectorAll("[data-qopt]").forEach((b) => b.addEventListener("click", () => answer(Number(b.dataset.qopt))));
+    const endAt = Date.now() + r.left;
+    const tick = () => {
+      const left = Math.max(0, endAt - Date.now());
+      const t = el("Time"), bar = el("Bar");
+      if (!t) return stop();
+      t.textContent = `⏱ ${Math.ceil(left / 1000)}`;
+      t.classList.toggle("hurry", left < 5000);
+      bar.style.width = `${(left / r.limit) * 100}%`;
+      bar.classList.toggle("hurry", left < 5000);
+      if (left <= 0) { stop(); answer(-1); }
+    };
+    tick();
+    Q.timer = setInterval(tick, 100);
+  }
+  // Перед началом — последнее предупреждение: второго шанса не будет
+  function confirmStart() {
+    const sec = Math.round((Q.state?.limit || 20000) / 1000), total = Q.state?.total || 10;
+    $("#sheetBody").innerHTML = `
+      <div class="s-emoji">⚠️</div>
+      <h3>Внимание!</h3>
+      <p>Конкурс можно пройти <b>только один раз</b>. Второго шанса не будет.</p>
+      <p>Потребуется <b>3 минуты</b> свободного времени: ${total} вопросов по ${sec} секунд.</p>
+      <div class="actions">
+        <button class="btn" id="quizGo">Начать тест</button>
+        <button class="btn secondary" id="quizLater">Пройду позже</button>
+      </div>`;
+    const dlg = $("#sheet");
+    if (!dlg.open) dlg.showModal();
+    $("#quizGo").onclick = () => { dlg.close(); start(); };
+    $("#quizLater").onclick = () => { dlg.close(); location.hash = "#calendar"; };
+  }
+  async function start() {
+    el("Start").disabled = true;
+    try { Q.state = await api(`${key}.start`, { promise: true }); render(); window.scrollTo(0, 0); }
+    catch (e) { render(e.message, true); }
+  }
+  async function answer(choice) {
+    if (Q.busy || !Q.state || Q.state.status !== "running") return;
+    Q.busy = true;
+    stop();
+    const body = el("Body");
+    const opts = [...body.querySelectorAll("[data-qopt]")];
+    opts.forEach((b) => { b.disabled = true; });
+    const picked = body.querySelector(`[data-qopt="${choice}"]`);
+    if (picked) picked.classList.add("picked");
+    try {
+      const res = await api(`${key}.answer`, { i: Q.state.i, choice });
+      Q.state = res;
+      if (!res.last) { render(); return; }
+      // Подсвечиваем правильный ответ и показываем факт, затем — следующий вопрос
+      const L = res.last;
+      opts.forEach((b) => {
+        const k = Number(b.dataset.qopt);
+        b.classList.toggle("right", k === L.correct);
+        b.classList.toggle("wrong", k === L.chosen && !L.ok);
+      });
+      const card = body.querySelector(".qcard");
+      card.insertAdjacentHTML("beforeend", `<div class="qfeedback ${L.ok ? "good" : "bad"}">
+        <b>${L.ok ? "✅ Верно!" : L.chosen < 0 ? "⏰ Время вышло" : "❌ Неверно"}</b>
+        <p class="small">${esc(L.fact)}</p>
+        <button class="btn wide" id="${key}Next">${res.status === "done" ? "Посмотреть результат" : "Следующий вопрос →"}</button></div>`);
+      el("Next").addEventListener("click", () => { render(); window.scrollTo(0, 0); });
+      card.querySelector(".qfeedback").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } catch (e) {
+      await load();
+      el("Body").insertAdjacentHTML("afterbegin", `<p class="error center">${esc(e.message)}</p>`);
+    } finally { Q.busy = false; }
+  }
+  // Подпись на плитке главной
+  function tileText() {
+    const q = Q.state;
+    if (!q) return null;
+    const me = q.board.find((r) => r.me);
+    return [q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me?.dq ? " · дисквалификация" : me ? ` · ${me.place} место` : ""}`
+      : q.state === "soon" ? `Откроется ${day} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
+      : q.status === "running" ? "Продолжите викторину" : `${idle} · до ${end}`, q.state === "open" && q.status !== "done"];
+  }
+  return { Q, key, tile, load, stop, tileText };
 }
-// Перед началом — последнее предупреждение: второго шанса не будет
-function confirmQuizStart() {
-  const sec = Math.round((quizState?.limit || 20000) / 1000), total = quizState?.total || 10;
-  $("#sheetBody").innerHTML = `
-    <div class="s-emoji">⚠️</div>
-    <h3>Внимание!</h3>
-    <p>Конкурс можно пройти <b>только один раз</b>. Второго шанса не будет.</p>
-    <p>Потребуется <b>3 минуты</b> свободного времени: ${total} вопросов по ${sec} секунд.</p>
-    <div class="actions">
-      <button class="btn" id="quizGo">Начать тест</button>
-      <button class="btn secondary" id="quizLater">Пройду позже</button>
-    </div>`;
-  const dlg = $("#sheet");
-  if (!dlg.open) dlg.showModal();
-  $("#quizGo").onclick = () => { dlg.close(); startQuiz(); };
-  $("#quizLater").onclick = () => { dlg.close(); location.hash = "#calendar"; };
-}
-async function startQuiz() {
-  $("#quizStart").disabled = true;
-  try { quizState = await api("quiz.start", { promise: true }); renderQuiz(); window.scrollTo(0, 0); }
-  catch (e) { renderQuiz(e.message, true); }
-}
-async function answerQuiz(choice) {
-  if (quizBusy || !quizState || quizState.status !== "running") return;
-  quizBusy = true;
-  stopQuizTimer();
-  $$("[data-qopt]").forEach((b) => { b.disabled = true; });
-  const picked = $(`[data-qopt="${choice}"]`);
-  if (picked) picked.classList.add("picked");
-  try {
-    const res = await api("quiz.answer", { i: quizState.i, choice });
-    quizState = res;
-    if (!res.last) { renderQuiz(); return; }
-    // Подсвечиваем правильный ответ и показываем факт, затем — следующий вопрос
-    const L = res.last;
-    $$("[data-qopt]").forEach((b) => {
-      const k = Number(b.dataset.qopt);
-      b.classList.toggle("right", k === L.correct);
-      b.classList.toggle("wrong", k === L.chosen && !L.ok);
-    });
-    const card = $(".qcard");
-    card.insertAdjacentHTML("beforeend", `<div class="qfeedback ${L.ok ? "good" : "bad"}">
-      <b>${L.ok ? "✅ Верно!" : L.chosen < 0 ? "⏰ Время вышло" : "❌ Неверно"}</b>
-      <p class="small">${esc(L.fact)}</p>
-      <button class="btn wide" id="quizNext">${res.status === "done" ? "Посмотреть результат" : "Следующий вопрос →"}</button></div>`);
-    $("#quizNext").addEventListener("click", () => { renderQuiz(); window.scrollTo(0, 0); });
-    card.querySelector(".qfeedback").scrollIntoView({ behavior: "smooth", block: "nearest" });
-  } catch (e) {
-    await loadQuiz();
-    $("#quizBody").insertAdjacentHTML("afterbegin", `<p class="error center">${esc(e.message)}</p>`);
-  } finally { quizBusy = false; }
-}
+const quizzes = {
+  quiz: makeQuiz({ key: "quiz", day: QUIZ_DAY, end: QUIZ_END_TIME, tile: "#tQuiz", idle: "10 вопросов",
+    verdicts: ["Настоящий знаток мировых традиций! 🎓", "Отличный результат! 🎉", "Неплохо! Теперь вы знаете ещё больше 🌍", "Зато теперь вы знаете много нового 🎄"] }),
+  kino: makeQuiz({ key: "kino", day: KINO_DAY, end: KINO_END_TIME, tile: "#tKino", idle: "10 вопросов",
+    verdicts: ["Настоящий киноман! Хоть сейчас в жюри 🎬", "Отличный результат! 🍿", "Неплохо! Пора пересмотреть любимые фильмы 📺", "Зато теперь есть что посмотреть на праздниках 🎄"] }),
+};
 
 /* ===== Тайное голосование ===== */
 const lastVoteDay = VOTE_RESULTS_DAY - 1;

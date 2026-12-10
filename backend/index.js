@@ -8,6 +8,7 @@ const store = require("./store.js");
 const { santaReply } = require("./santa.js");
 const sealer = require("./seal.js");
 const quiz = require("./quiz.js");
+const kino = require("./kino.js");
 
 const MSK = 3 * 3600 * 1000;
 const SITE = process.env.SITE_URL || "https://aiict-new-year.website.yandexcloud.net/";
@@ -19,9 +20,6 @@ const LETTERS_AT = Date.UTC(D.YEAR, 11, D.LETTERS_OPEN_DAY) - MSK;
 const lettersOpen = () => now().getTime() >= LETTERS_AT;
 // «ЧЧ:ММ» → миллисекунды от начала суток
 const hmMs = (hm) => { const [h, m] = hm.split(":").map(Number); return (h * 60 + m) * 60e3; };
-// Викторина открыта в QUIZ_DAY с 00:00 до QUIZ_END_TIME по Москве (начатую можно доиграть)
-const QUIZ_FROM = Date.UTC(D.YEAR, 11, D.QUIZ_DAY) - MSK;
-const QUIZ_TO = QUIZ_FROM + hmMs(D.QUIZ_END_TIME);
 
 // «Оскар отдела»: голосуем с 00:00 OSCAR_DAY до 00:00 OSCAR_RESULTS_DAY по Москве, затем итоги видят все
 const OSCAR_FROM = Date.UTC(D.YEAR, 11, D.OSCAR_DAY) - MSK;
@@ -378,77 +376,82 @@ async function dartsSet(admin, { id, score }) {
   return dartsGet(admin);
 }
 
-/* ===== Викторина «Новый год по всему миру» ===== */
-// Каждому — свои 10 вопросов из банка (backend/quiz.js). Вопросы приходят по одному, правильный ответ
+/* ===== Викторины: «Новый год по всему миру» и «Новогоднее кино и сказки» ===== */
+// Каждому — свои 10 вопросов из банка (backend/quiz.js, backend/kino.js). Вопросы приходят по одному, правильный ответ
 // клиент узнаёт только после своего ответа. Время на вопрос считает сервер: опоздавший ответ не засчитывается.
-function quizState() {
-  const t = now().getTime();
-  return t < QUIZ_FROM ? "soon" : t >= QUIZ_TO ? "closed" : "open";
-}
-async function quizBoard(u) {
-  const [all, users] = await Promise.all([store.query("quiz"), store.query("user")]);
-  const names = Object.fromEntries(users.map((x) => [x.sk, displayName(x)]));
-  // Дисквалификация (D.QUIZ_DQ) — по фамилии без учёта регистра.
-  const dqBy = Object.fromEntries(Object.entries(D.QUIZ_DQ || {}).map(([k, v]) => [k.toLowerCase(), v]));
-  const dqOf = Object.fromEntries(users.map((x) => [x.sk, dqBy[String(x.last || "").toLowerCase()]]));
-  const done = all.filter((r) => r.done && names[r.sk])
-    .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined, dq: dqOf[r.sk] || undefined }))
-    .sort((a, b) => !!a.dq - !!b.dq || b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
-  const ok = done.filter((r) => !r.dq);
-  let place = 0;
-  ok.forEach((r, i) => { if (i === 0 || r.score !== ok[i - 1].score || r.ms !== ok[i - 1].ms) place = i + 1; r.place = place; });
-  return { board: done, playing: all.filter((r) => !r.done && names[r.sk]).length };
-}
-function quizReview(r) {
-  return r.qs.map((item, i) => {
+// Открыта в свой день с 00:00 до времени окончания по Москве (начатую можно доиграть).
+function makeQuiz({ pk, bank, day, end, dq = {} }) {
+  const FROM = Date.UTC(D.YEAR, 11, day) - MSK;
+  const TO = FROM + hmMs(end);
+  const state = () => { const t = now().getTime(); return t < FROM ? "soon" : t >= TO ? "closed" : "open"; };
+  async function board(u) {
+    const [all, users] = await Promise.all([store.query(pk), store.query("user")]);
+    const names = Object.fromEntries(users.map((x) => [x.sk, displayName(x)]));
+    // Дисквалификация — по фамилии без учёта регистра.
+    const dqBy = Object.fromEntries(Object.entries(dq).map(([k, v]) => [k.toLowerCase(), v]));
+    const dqOf = Object.fromEntries(users.map((x) => [x.sk, dqBy[String(x.last || "").toLowerCase()]]));
+    const done = all.filter((r) => r.done && names[r.sk])
+      .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined, dq: dqOf[r.sk] || undefined }))
+      .sort((a, b) => !!a.dq - !!b.dq || b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
+    const ok = done.filter((r) => !r.dq);
+    let place = 0;
+    ok.forEach((r, i) => { if (i === 0 || r.score !== ok[i - 1].score || r.ms !== ok[i - 1].ms) place = i + 1; r.place = place; });
+    return { board: done, playing: all.filter((r) => !r.done && names[r.sk]).length };
+  }
+  const review = (r) => r.qs.map((item, i) => {
     const a = r.answers[i] || {};
-    return { ...quiz.publicQuestion(item), correct: quiz.correctIndex(item), chosen: a.c ?? -1, ok: !!a.ok, fact: quiz.factOf(item) };
+    return { ...bank.publicQuestion(item), correct: bank.correctIndex(item), chosen: a.c ?? -1, ok: !!a.ok, fact: bank.factOf(item) };
   });
-}
-async function quizGet(u) {
-  const r = await store.get("quiz", u.sk);
-  const res = { state: quizState(), from: QUIZ_FROM, to: QUIZ_TO, total: quiz.PER_USER, limit: quiz.LIMIT_MS,
-    status: !r ? "new" : r.done ? "done" : "running", ...(await quizBoard(u)) };
-  if (r && !r.done) {
-    const i = r.answers.length;
-    res.i = i;
-    res.score = r.answers.filter((a) => a.ok).length;
-    res.q = quiz.publicQuestion(r.qs[i]);
-    res.left = Math.max(0, quiz.LIMIT_MS - (now().getTime() - r.shownAt));
+  async function get(u) {
+    const r = await store.get(pk, u.sk);
+    const res = { state: state(), from: FROM, to: TO, total: bank.PER_USER, limit: bank.LIMIT_MS,
+      status: !r ? "new" : r.done ? "done" : "running", ...(await board(u)) };
+    if (r && !r.done) {
+      const i = r.answers.length;
+      res.i = i;
+      res.score = r.answers.filter((a) => a.ok).length;
+      res.q = bank.publicQuestion(r.qs[i]);
+      res.left = Math.max(0, bank.LIMIT_MS - (now().getTime() - r.shownAt));
+    }
+    if (r && r.done) { res.score = r.score; res.ms = r.ms; res.review = review(r); }
+    return res;
   }
-  if (r && r.done) { res.score = r.score; res.ms = r.ms; res.review = quizReview(r); }
-  return res;
-}
-async function quizStart(u, { promise }) {
-  if (quizState() !== "open") fail(403, quizState() === "soon" ? "Викторина ещё не началась" : "Викторина завершена");
-  if (!promise) fail(400, "Пообещайте отвечать без интернета и подсказок");
-  const item = { pk: "quiz", sk: u.sk, qs: quiz.pickSet(), answers: [], shownAt: now().getTime(), startedAt: now().getTime(), done: false };
-  try { await store.put(item, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
-  return quizGet(u);
-}
-async function quizAnswer(u, { i, choice }) {
-  const r = await store.get("quiz", u.sk);
-  if (!r) fail(400, "Сначала начните викторину");
-  if (r.done) fail(400, "Вы уже ответили на все вопросы");
-  // Повторная отправка того же ответа (сеть) — просто показываем текущее состояние
-  if (Number(i) !== r.answers.length) return { ...(await quizGet(u)), stale: true };
-  const t = now().getTime();
-  const ms = Math.max(0, t - r.shownAt);
-  const item = r.qs[r.answers.length];
-  const c = Number.isInteger(choice) && choice >= 0 && choice < 4 ? choice : -1;
-  const late = ms > quiz.LIMIT_MS + quiz.GRACE_MS;
-  const ok = !late && c === quiz.correctIndex(item);
-  r.answers.push({ c: late ? -1 : c, ok, ms: Math.min(ms, quiz.LIMIT_MS) });
-  r.shownAt = t;
-  if (r.answers.length >= r.qs.length) {
-    r.done = true;
-    r.score = r.answers.filter((a) => a.ok).length;
-    r.ms = r.answers.reduce((s, a) => s + a.ms, 0);
-    r.at = t;
+  async function start(u, { promise }) {
+    if (state() !== "open") fail(403, state() === "soon" ? "Викторина ещё не началась" : "Викторина завершена");
+    if (!promise) fail(400, "Пообещайте отвечать без интернета и подсказок");
+    const item = { pk, sk: u.sk, qs: bank.pickSet(), answers: [], shownAt: now().getTime(), startedAt: now().getTime(), done: false };
+    try { await store.put(item, { ifNotExists: true }); } catch (e) { if (e.code !== "EXISTS") throw e; }
+    return get(u);
   }
-  await store.put(r);
-  return { ...(await quizGet(u)), last: { ok, late, correct: quiz.correctIndex(item), chosen: late ? -1 : c, fact: quiz.factOf(item) } };
+  async function answer(u, { i, choice }) {
+    const r = await store.get(pk, u.sk);
+    if (!r) fail(400, "Сначала начните викторину");
+    if (r.done) fail(400, "Вы уже ответили на все вопросы");
+    // Повторная отправка того же ответа (сеть) — просто показываем текущее состояние
+    if (Number(i) !== r.answers.length) return { ...(await get(u)), stale: true };
+    const t = now().getTime();
+    const ms = Math.max(0, t - r.shownAt);
+    const item = r.qs[r.answers.length];
+    const c = Number.isInteger(choice) && choice >= 0 && choice < 4 ? choice : -1;
+    const late = ms > bank.LIMIT_MS + bank.GRACE_MS;
+    const ok = !late && c === bank.correctIndex(item);
+    r.answers.push({ c: late ? -1 : c, ok, ms: Math.min(ms, bank.LIMIT_MS) });
+    r.shownAt = t;
+    if (r.answers.length >= r.qs.length) {
+      r.done = true;
+      r.score = r.answers.filter((a) => a.ok).length;
+      r.ms = r.answers.reduce((s, a) => s + a.ms, 0);
+      r.at = t;
+    }
+    await store.put(r);
+    return { ...(await get(u)), last: { ok, late, correct: bank.correctIndex(item), chosen: late ? -1 : c, fact: bank.factOf(item) } };
+  }
+  return { get, start, answer };
 }
+const QUIZZES = {
+  quiz: makeQuiz({ pk: "quiz", bank: quiz, day: D.QUIZ_DAY, end: D.QUIZ_END_TIME, dq: D.QUIZ_DQ || {} }),
+  kino: makeQuiz({ pk: "kino", bank: kino, day: D.KINO_DAY, end: D.KINO_END_TIME }),
+};
 
 /* ===== Ящик Деда Мороза ===== */
 // Писем у человека может быть несколько (до LETTERS_MAX). До дня финала письма видит только автор,
@@ -1497,7 +1500,7 @@ async function adminDelete(admin, { id }) {
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
   await Promise.all([store.del("vote", u.sk), ...letters.filter((l) => letterOwner(l) === u.sk).map((l) => store.del("letter", l.sk)), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
-    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
+    store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("kino", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
     ...songs.filter((x) => songOwner(x) === u.sk).map((x) => store.del("song", x.sk)),
     ...mine(stickers).map((x) => store.del("sticker", x.sk)),
@@ -1673,9 +1676,9 @@ async function route(req, ip) {
     case "oscar.set": return oscarSet(u, req);
     case "darts.get": return dartsGet(u);
     case "darts.set": requireAdmin(u); return dartsSet(u, req);
-    case "quiz.get": return quizGet(u);
-    case "quiz.start": return quizStart(u, req);
-    case "quiz.answer": return quizAnswer(u, req);
+    case "quiz.get": case "kino.get": return QUIZZES[a.split(".")[0]].get(u);
+    case "quiz.start": case "kino.start": return QUIZZES[a.split(".")[0]].start(u, req);
+    case "quiz.answer": case "kino.answer": return QUIZZES[a.split(".")[0]].answer(u, req);
     case "letter.get": return letterGet(u);
     case "letter.set": return letterSet(u, req);
     case "letter.delete": return letterDelete(u, req);

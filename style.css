@@ -166,6 +166,7 @@ a.tile:hover { background: var(--card-hover); transform: translateY(-2px); }
 .t-mail { background: linear-gradient(150deg, rgba(255, 212, 121, .14), var(--card) 70%); }
 .t-kids { background: linear-gradient(150deg, rgba(255, 150, 200, .14), var(--card) 70%); }
 .t-quiz { background: linear-gradient(150deg, rgba(160, 120, 255, .15), var(--card) 70%); }
+.t-kino { background: linear-gradient(150deg, rgba(255, 190, 90, .15), var(--card) 70%); }
 .t-chat { background: linear-gradient(150deg, rgba(90, 209, 154, .13), var(--card) 70%); }
 .t-board { background: linear-gradient(150deg, rgba(255, 230, 120, .16), var(--card) 70%); }
 .flakes-when { margin: 0 0 12px; font-weight: 600; color: var(--accent, #7cc4ff); }
