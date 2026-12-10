@@ -742,6 +742,9 @@ html, body { overscroll-behavior-y: contain; }
 .qboard li.win .qb-name { color: var(--gold); font-weight: 700; }
 .qb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qb-place { text-align: center; }
+.qboard li.dq { opacity: .75; }
+.qboard li.dq .qb-name, .qboard li.dq b { text-decoration: line-through; text-decoration-color: #e5534b; }
+.qb-dq { display: block; color: #e5534b; font-size: .8em; text-decoration: none; white-space: normal; }
 .qreview { list-style: none; display: grid; gap: 14px; margin-top: 10px; }
 .qreview li { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .qreview li:last-child { border-bottom: 0; padding-bottom: 0; }

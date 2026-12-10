@@ -13,6 +13,8 @@
   // Викторина «Новый год по всему миру»: только в QUIZ_DAY, до QUIZ_END_TIME по Москве — тогда выбираем победителя
   const QUIZ_DAY = 10;
   const QUIZ_END_TIME = "16:30";
+  // Дисквалифицированные в викторине: фамилия (как при регистрации) → причина. Они стоят в конце таблицы без места.
+  const QUIZ_DQ = { "Кулагин": "использование допинга" };
   // «Комплимент по жребию»: жребий и комплименты открываются в 00:00 этого дня по Москве
   const KOMPL_DAY = 17;
   // «Оскар отдела»: голосование открывается в 00:00 OSCAR_DAY, итоги — в 00:00 OSCAR_RESULTS_DAY по Москве (вручаем на финале)
@@ -176,7 +178,7 @@
       text: "Без мероприятий: доедаем мандарины, дописываем дела и разъезжаемся пораньше, если получится. Если захочется, можно открыть один из «джокеров»." },
   ];
 
-  const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KOMPL_DAY,
+  const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, QUIZ_DQ, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
     FEAST_DAY, FEAST_LOCK, FEAST_CATS, FEAST_SEED,
     RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,

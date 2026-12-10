@@ -730,6 +730,14 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   process.env.NOW_OVERRIDE = "2026-12-10T16:30:01+03:00";
   r = await call("quiz.start", { token: oleg, promise: true }); assert.equal(r.status, 403, "после 16:30 не начать");
   r = await call("quiz.get", { token: oleg }); assert.equal(r.state, "closed"); assert.equal(r.board.length, 1);
+  { // дисквалификация (D.QUIZ_DQ): в конце таблицы, без места, даже с лучшим результатом
+    await call("register", { last: "Кулагин", first: "Демон", pin: "135790" });
+    await store.put({ pk: "quiz", sk: "кулагин|демон", qs: [], answers: [], done: true, score: 10, ms: 38300 });
+    r = await call("quiz.get", { token: oleg }); assert.equal(r.board.length, 2);
+    assert.equal(r.board[0].name, "Петрова Мария"); assert.equal(r.board[0].place, 1);
+    assert.equal(r.board[1].name, "Кулагин Демон"); assert.equal(r.board[1].dq, "использование допинга"); assert.equal(r.board[1].place, undefined);
+    await store.del("quiz", "кулагин|демон"); await store.del("user", "кулагин|демон");
+  }
 
   // Комплимент по жребию
   r = await call("kompl.draw", { token: ivan }); assert.equal(r.status, 403, "до 17 декабря жребий закрыт");
