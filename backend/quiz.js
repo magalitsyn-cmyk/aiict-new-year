@@ -264,9 +264,9 @@ const Q = [
 ];
 
 // Банк вопросов: набор для участника, показ без ответа, проверка. Используется и в других викторинах (backend/kino.js).
-function createBank({ Q, perUser = PER_USER, picPerUser = PIC_PER_USER, limit = LIMIT_MS, grace = GRACE_MS }) {
+function createBank({ Q, perUser = PER_USER, picPerUser = PIC_PER_USER, imgPerUser = 0, limit = LIMIT_MS, grace = GRACE_MS }) {
   const BY_ID = new Map(Q.map((q) => [q.id, q]));
-  // Набор для участника: picPerUser с картинками + остальные без, темы не повторяются.
+  // Набор для участника: picPerUser с картинками (из них imgPerUser — настоящие кадры) + остальные без, темы не повторяются.
   // Возвращает [{ id, perm }], где perm — порядок вариантов (perm[k] — индекс в q.o).
   function pickSet() {
     const topics = new Set();
@@ -280,19 +280,20 @@ function createBank({ Q, perUser = PER_USER, picPerUser = PIC_PER_USER, limit = 
       }
       return out;
     };
-    const pics = take(Q.filter((q) => q.pic), picPerUser);
-    const texts = take(Q.filter((q) => !q.pic), perUser - pics.length);
+    const imgs = take(Q.filter((q) => q.img), imgPerUser);
+    const pics = [...imgs, ...take(Q.filter((q) => q.pic && !q.img), picPerUser - imgs.length)];
+    const texts = take(Q.filter((q) => !q.pic && !q.img), perUser - pics.length);
     return shuffle([...pics, ...texts]).map((q) => ({ id: q.id, perm: shuffle([0, 1, 2, 3]) }));
   }
   // Вопрос для показа — без правильного ответа
   function publicQuestion(item) {
     const q = BY_ID.get(item.id);
-    return { text: q.q, pic: q.pic || null, opts: item.perm.map((k) => q.o[k]) };
+    return { text: q.q, pic: q.pic || null, img: q.img || null, opts: item.perm.map((k) => q.o[k]) };
   }
   // Индекс правильного варианта в перемешанном порядке
   const correctIndex = (item) => item.perm.indexOf(0);
   const factOf = (item) => BY_ID.get(item.id).fact;
-  return { Q, PER_USER: perUser, PIC_PER_USER: picPerUser, LIMIT_MS: limit, GRACE_MS: grace, pickSet, publicQuestion, correctIndex, factOf, BY_ID };
+  return { Q, PER_USER: perUser, PIC_PER_USER: picPerUser, IMG_PER_USER: imgPerUser, LIMIT_MS: limit, GRACE_MS: grace, pickSet, publicQuestion, correctIndex, factOf, BY_ID };
 }
 
 function shuffle(arr) {

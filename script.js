@@ -628,7 +628,7 @@ function makeQuiz({ key, day, end, tile, idle, verdicts }) {
   function reviewHtml(list) {
     return `<section class="panel"><h3>Разбор ваших вопросов</h3><ol class="qreview">${list.map((q) => `<li>
         <p class="qr-q">${q.ok ? "✅" : "❌"} ${esc(q.text)}</p>
-        ${q.pic ? `<p class="qr-pic">${esc(q.pic)}</p>` : ""}
+        ${q.img ? `<img class="qr-img" src="${esc(q.img)}" alt="Кадр к вопросу" loading="lazy">` : q.pic ? `<p class="qr-pic">${esc(q.pic)}</p>` : ""}
         <p class="small">Правильно: <b>${esc(q.opts[q.correct])}</b>${!q.ok ? ` · ваш ответ: ${q.chosen >= 0 ? esc(q.opts[q.chosen]) : "время вышло"}` : ""}</p>
         <p class="muted small">${esc(q.fact)}</p></li>`).join("")}</ol></section>`;
   }
@@ -682,7 +682,7 @@ function makeQuiz({ key, day, end, tile, idle, verdicts }) {
     body.innerHTML = `<section class="panel qcard">
         <div class="qhead"><span class="muted">Вопрос ${r.i + 1} из ${r.total}</span><span class="qtime" id="${key}Time"></span></div>
         <div class="qbar"><span id="${key}Bar"></span></div>
-        ${q.pic ? `<p class="qpic" role="img" aria-label="Картинка к вопросу">${esc(q.pic)}</p>` : ""}
+        ${q.img ? `<img class="qimg" src="${esc(q.img)}" alt="Кадр к вопросу">` : q.pic ? `<p class="qpic" role="img" aria-label="Картинка к вопросу">${esc(q.pic)}</p>` : ""}
         <h3 class="qtext">${esc(q.text)}</h3>
         <div class="qopts">${q.opts.map((o, k) => `<button class="qopt" data-qopt="${k}"><span class="ql">${QL[k]}</span><span>${esc(o)}</span></button>`).join("")}</div>
         <p class="muted small center">🤝 Только знания и интуиция — без интернета</p>
