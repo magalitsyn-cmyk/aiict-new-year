@@ -460,7 +460,7 @@ function renderTiles() {
   if (quizState) {
     const q = quizState;
     const me = q.board.find((r) => r.me);
-    set("#tQuiz", q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me ? ` · ${me.place} место` : ""}`
+    set("#tQuiz", q.status === "done" ? `Ваш результат: ${q.score} из ${q.total}${me?.dq ? " · дисквалификация" : me ? ` · ${me.place} место` : ""}`
       : q.state === "soon" ? `Откроется ${QUIZ_DAY} декабря` : q.state === "closed" ? "🏆 Итоги викторины"
       : q.status === "running" ? "Продолжите викторину" : `10 вопросов · до ${QUIZ_END_TIME}`, q.state === "open" && q.status !== "done");
   }
@@ -622,7 +622,9 @@ function quizBoardHtml(r) {
   if (!r.board.length) return `<section class="panel"><h3>🏆 Таблица лидеров</h3><p class="muted">Пока никто не закончил викторину. Будьте первым!</p></section>`;
   const medal = (p) => (p === 1 ? "🥇" : p === 2 ? "🥈" : p === 3 ? "🥉" : `${p}.`);
   return `<section class="panel"><h3>🏆 Таблица лидеров</h3>
-    <ol class="qboard">${r.board.map((b) => `<li class="${b.place === 1 ? "win" : ""} ${b.me ? "me" : ""}">
+    <ol class="qboard">${r.board.map((b) => b.dq ? `<li class="dq ${b.me ? "me" : ""}">
+      <span class="qb-place">🚫</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}<span class="qb-dq">Дисквалифицирован: ${esc(b.dq)}</span></span>
+      <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>` : `<li class="${b.place === 1 ? "win" : ""} ${b.me ? "me" : ""}">
       <span class="qb-place">${medal(b.place)}</span><span class="qb-name">${esc(b.name)}${b.me ? " (вы)" : ""}</span>
       <b>${b.score}/${r.total}</b><span class="muted small">${fmtSec(b.ms)}</span></li>`).join("")}</ol>
     <p class="muted small">При равных баллах выше тот, кто ответил быстрее.${r.playing ? ` Сейчас проходят: ${r.playing}.` : ""}</p>
@@ -647,7 +649,7 @@ function renderQuiz(msg = "", isErr = false) {
     body.innerHTML = `<section class="panel center qresult">
         <p class="qres-score">${r.score} <small>из ${r.total}</small></p>
         <p>${verdict}</p>
-        <p class="muted small">Время: ${fmtSec(r.ms)}${me ? ` · место: ${me.place} из ${r.board.length}` : ""}</p>
+        <p class="muted small">Время: ${fmtSec(r.ms)}${me?.dq ? ` · дисквалифицирован: ${esc(me.dq)}` : me ? ` · место: ${me.place} из ${r.board.filter((b) => !b.dq).length}` : ""}</p>
       </section>
       ${quizBoardHtml(r)}${quizReviewHtml(r.review)}`;
     return;

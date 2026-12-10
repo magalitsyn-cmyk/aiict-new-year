@@ -388,11 +388,15 @@ function quizState() {
 async function quizBoard(u) {
   const [all, users] = await Promise.all([store.query("quiz"), store.query("user")]);
   const names = Object.fromEntries(users.map((x) => [x.sk, displayName(x)]));
+  // Дисквалификация (D.QUIZ_DQ) — по фамилии без учёта регистра.
+  const dqBy = Object.fromEntries(Object.entries(D.QUIZ_DQ || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const dqOf = Object.fromEntries(users.map((x) => [x.sk, dqBy[String(x.last || "").toLowerCase()]]));
   const done = all.filter((r) => r.done && names[r.sk])
-    .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined }))
-    .sort((a, b) => b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
+    .map((r) => ({ name: names[r.sk], score: r.score, ms: r.ms, me: r.sk === u.sk || undefined, dq: dqOf[r.sk] || undefined }))
+    .sort((a, b) => !!a.dq - !!b.dq || b.score - a.score || a.ms - b.ms || a.name.localeCompare(b.name, "ru"));
+  const ok = done.filter((r) => !r.dq);
   let place = 0;
-  done.forEach((r, i) => { if (i === 0 || r.score !== done[i - 1].score || r.ms !== done[i - 1].ms) place = i + 1; r.place = place; });
+  ok.forEach((r, i) => { if (i === 0 || r.score !== ok[i - 1].score || r.ms !== ok[i - 1].ms) place = i + 1; r.place = place; });
   return { board: done, playing: all.filter((r) => !r.done && names[r.sk]).length };
 }
 function quizReview(r) {
