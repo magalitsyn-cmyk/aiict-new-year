@@ -617,6 +617,14 @@ async function boardClap(u, { id }) {
 // «Нужно купить» — нужно → беру (имя) → куплено. Править и удалять позицию может тот, кто её добавил, или администратор;
 // отказаться от взятой — тот, кто взял. В FEAST_LOCK дня финала список замирает (администратор может править и позже).
 const FEAST_CAT_IDS = new Set(D.FEAST_CATS.map((c) => c.id));
+const FEAST_BUY_CAT_IDS = new Set(D.FEAST_BUY_CATS.map((c) => c.id));
+// Категория позиции; у покупок, добавленных до появления категорий, — из стартового списка или «Другое»
+function feastCat(x) {
+  if (x.cat) return x.cat;
+  if (x.kind !== "buy") return D.FEAST_CATS[0].id;
+  const m = /^0{13}-s(\d+)$/.exec(x.sk || "");
+  return (m && D.FEAST_SEED[+m[1]]?.cat) || "other";
+}
 const FEAST_LOCK_AT = Date.UTC(D.YEAR, 11, D.FEAST_DAY) - MSK + hmMs(D.FEAST_LOCK);
 const feastLocked = () => now().getTime() >= FEAST_LOCK_AT;
 const FEAST_MAX = 300, FEAST_PER_USER = 20;
@@ -624,7 +632,7 @@ const FEAST_MAX = 300, FEAST_PER_USER = 20;
 async function feastSeed() {
   if (await store.get("config", "feastseed")) return;
   await Promise.all(D.FEAST_SEED.map((x, i) => store.put({ pk: "feast", sk: `0000000000000-s${String(i).padStart(2, "0")}`,
-    kind: x.kind, title: x.title, cat: x.cat || null, qty: x.qty || "", note: "", uid: null, name: null, at: 0 }, { ifNotExists: true })
+    kind: x.kind, title: x.title, cat: feastCat(x), qty: x.qty || "", note: "", uid: null, name: null, at: 0 }, { ifNotExists: true })
     .catch((e) => { if (e.code !== "EXISTS") throw e; })));
   await store.put({ pk: "config", sk: "feastseed", at: Date.now() });
 }
@@ -649,7 +657,9 @@ function cleanFeast({ kind, title, cat, qty, note }, prev) {
   if (t.length > 80) fail(400, "Слишком длинное название (до 80 символов)");
   const q = String(qty || "").trim().replace(/\s+/g, " ").slice(0, 40);
   const n = String(note || "").trim().replace(/\s+/g, " ").slice(0, 120);
-  const c = k === "cook" ? (FEAST_CAT_IDS.has(cat) ? cat : D.FEAST_CATS[0].id) : null;
+  const ids = k === "cook" ? FEAST_CAT_IDS : FEAST_BUY_CAT_IDS;
+  // При правке без категории оставляем прежнюю
+  const c = ids.has(cat) ? cat : prev && cat === undefined ? feastCat(prev) : k === "cook" ? D.FEAST_CATS[0].id : "other";
   return { kind: k, title: t, qty: q, note: n, cat: c };
 }
 function feastOpenOrFail(u) {

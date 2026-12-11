@@ -2,7 +2,7 @@
 
 const { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, KINO_DAY, KINO_END_TIME, KOMPL_DAY,
   OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
-  FEAST_DAY, FEAST_LOCK, FEAST_CATS,
+  FEAST_DAY, FEAST_LOCK, FEAST_CATS, FEAST_BUY_CATS,
   RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, DAY_MOVES_V, moveJoined,
   ALBUM_RESULTS } = window.AIICT;
 // Адрес API задаётся в config.js при деплое; без него работает только календарь
@@ -1622,7 +1622,7 @@ function feastFormHtml(kind) {
   return `<form class="feast-form" data-f-form="${kind}">
     <b>${x ? "✏️ Правим" : cook ? "Моё блюдо" : "Что нужно купить"}</b>
     <input name="title" maxlength="80" required placeholder="${cook ? "Например: селёдка под шубой" : "Например: хлеб"}" value="${esc(x?.title || "")}" aria-label="Название">
-    ${cook ? `<select name="cat" aria-label="Категория">${FEAST_CATS.map((c) => `<option value="${c.id}" ${(x?.cat || "salad") === c.id ? "selected" : ""}>${c.emoji} ${esc(c.name)}</option>`).join("")}</select>` : ""}
+    <select name="cat" aria-label="Категория">${(cook ? FEAST_CATS : FEAST_BUY_CATS).map((c) => `<option value="${c.id}" ${(x?.cat || (cook ? "salad" : "other")) === c.id ? "selected" : ""}>${c.emoji} ${esc(c.name)}</option>`).join("")}</select>
     <input name="qty" maxlength="40" placeholder="${cook ? "На сколько человек (по желанию)" : "Сколько: 2 батона, 3 кг…"}" value="${esc(x?.qty || "")}" aria-label="Количество">
     <input name="note" maxlength="120" placeholder="${cook ? "Комментарий: без мяса, острое…" : "Комментарий (по желанию)"}" value="${esc(x?.note || "")}" aria-label="Комментарий">
     ${x ? "" : `<label class="check"><input type="checkbox" name="take" ${cook ? "checked" : ""}> ${cook ? "Приготовлю сам(а)" : "Куплю сам(а)"}</label>`}
@@ -1683,7 +1683,11 @@ function renderFeast() {
       <p class="muted small">Куплено ${r.stats.bought} из ${r.stats.buy}${r.stats.buyFree ? ` · никто не взял: ${r.stats.buyFree}` : ""}</p>
       <div class="bar"><span style="width:${r.stats.buy ? Math.round((r.stats.bought / r.stats.buy) * 100) : 0}%"></span></div>
       ${feastFormHtml("buy")}
-      ${buy.length ? `<ul class="f-list">${buy.map((x) => feastRow(x, can)).join("")}</ul>` : `<p class="muted small f-empty">Список покупок пуст</p>`}
+      ${FEAST_BUY_CATS.map((c) => {
+        const list = buy.filter((x) => (x.cat || "other") === c.id);
+        return `<div class="f-cat"><h4>${c.emoji} ${esc(c.name)} <span class="muted">${list.length || ""}</span></h4>
+          ${list.length ? `<ul class="f-list">${list.map((x) => feastRow(x, can)).join("")}</ul>` : `<p class="muted small f-empty">Пока ничего</p>`}</div>`;
+      }).join("")}
     </section>`;
   feastMsg = { text: "", err: false };
   window.scrollTo({ top: y, behavior: "instant" });
