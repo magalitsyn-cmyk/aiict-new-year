@@ -1686,7 +1686,7 @@ function renderFeast() {
       ${buy.length ? `<ul class="f-list">${buy.map((x) => feastRow(x, can)).join("")}</ul>` : `<p class="muted small f-empty">Список покупок пуст</p>`}
     </section>`;
   feastMsg = { text: "", err: false };
-  window.scrollTo(0, y);
+  window.scrollTo({ top: y, behavior: "instant" });
   const inp = $("#feastBody [data-f-form] input[name=title]");
   if (inp) inp.focus({ preventScroll: true });
 }
@@ -1702,7 +1702,7 @@ $("#feastBody").addEventListener("click", async (e) => {
   const x = id ? feastState.items.find((i) => i.id === id) : null;
   if (act === "new") { feastForm = { kind: b.dataset.kind }; renderFeast(); return; }
   if (act === "cancel") { feastForm = null; renderFeast(); return; }
-  if (act === "edit") { feastForm = { kind: x.kind, id }; renderFeast(); $("#feastBody [data-f-form]")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  if (act === "edit") { feastForm = { kind: x.kind, id }; renderFeast(); $("#feastBody [data-f-form]")?.scrollIntoView({ behavior: touch ? "instant" : "smooth", block: touch ? "start" : "center" }); return; }
   if (act === "del" && !confirm(`Удалить «${x?.title}» из списка?${x && !x.mine ? " Это действие администратора." : ""}`)) return;
   b.disabled = true;
   if (act === "take") await feastCall("feast.take", { id }, x.kind === "cook" ? `✓ «${x.title}» готовите вы` : `✓ «${x.title}» покупаете вы`);
@@ -2445,17 +2445,24 @@ window.visualViewport?.addEventListener("resize", fitChat);
    нижние отступы под неё (из-за них iPhone прокручивал страницу в пустоту) и следим, чтобы поле было видно. */
 const KB_NO = /^(checkbox|radio|button|submit|reset|file|range|color|image|hidden)$/i;
 const isTextField = (el) => !!el && (el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && !KB_NO.test(el.type)));
+let kbTouching = false; // палец на экране — человек сам листает страницу, не мешаем
 function keepFieldVisible() {
   const vv = window.visualViewport, el = document.activeElement;
-  if (!vv || !document.body.classList.contains("kb") || !isTextField(el) || el.closest(".chat.pinned")) return;
-  // Видимая область — над клавиатурой. iPhone не всегда сообщает её высоту честно, поэтому считаем «безопасной»
-  // не больше верхней половины экрана и, если поле ниже, поднимаем его ближе к верху.
+  if (!vv || kbTouching || !document.body.classList.contains("kb") || !isTextField(el) || el.closest(".chat.pinned")) return;
+  // Видимая область — над клавиатурой. Если iPhone не уменьшил высоту видимой области (бывает в режиме
+  // «на экране Домой»), считаем «безопасной» верхнюю половину экрана.
   const r = el.getBoundingClientRect(), top = Math.max(0, vv.offsetTop);
-  const bottom = top + Math.min(vv.height, innerHeight * 0.5);
-  if (r.top >= top + 8 && r.bottom <= bottom - 8) return;
-  window.scrollBy({ top: r.top - top - Math.min(90, Math.max(8, (bottom - top - r.height) / 3)), behavior: "instant" });
+  const h = vv.height < innerHeight * 0.85 ? vv.height : innerHeight * 0.5;
+  const bottom = top + h;
+  // Поле и так видно — ничего не двигаем (иначе страница дёргается при каждом изменении клавиатуры)
+  if (r.top >= top + 4 && r.bottom <= bottom - 4) return;
+  const delta = r.top - top - Math.min(90, Math.max(8, (h - r.height) / 3));
+  if (Math.abs(delta) > 4) window.scrollBy({ top: delta, behavior: "instant" });
 }
-let kbTimer = null;
+// Фокус на выпадающем списке (например, категория блюда) тоже не закрывает «режим клавиатуры»:
+// иначе снимался запас под страницей и она прыгала между полями формы
+const keepsKb = (el) => isTextField(el) || (!!el && el.tagName === "SELECT");
+let kbTimer = null, vvTimer = null;
 if (touch) {
   document.addEventListener("focusin", (e) => {
     if (!isTextField(e.target)) return;
@@ -2463,18 +2470,24 @@ if (touch) {
     document.body.classList.add("kb");
     fitChat();
     // Клавиатура выезжает с анимацией, а iPhone сам двигает страницу — поправляем после него
-    for (const ms of [300, 600]) setTimeout(keepFieldVisible, ms);
+    for (const ms of [350, 700]) setTimeout(keepFieldVisible, ms);
   });
   document.addEventListener("focusout", () => {
     clearTimeout(kbTimer);
     // Переход между полями — клавиатура не закрывается
     kbTimer = setTimeout(() => {
-      if (isTextField(document.activeElement)) return;
+      if (keepsKb(document.activeElement)) return;
       document.body.classList.remove("kb");
       fitChat();
-    }, 120);
+    }, 150);
   });
-  window.visualViewport?.addEventListener("resize", () => setTimeout(keepFieldVisible, 50));
+  addEventListener("touchstart", () => { kbTouching = true; }, { passive: true });
+  const untouch = () => { kbTouching = false; };
+  addEventListener("touchend", untouch, { passive: true });
+  addEventListener("touchcancel", untouch, { passive: true });
+  // Высота видимой области меняется много раз подряд (анимация клавиатуры, панель подсказок над ней) —
+  // поправляем один раз, когда всё успокоится
+  window.visualViewport?.addEventListener("resize", () => { clearTimeout(vvTimer); vvTimer = setTimeout(keepFieldVisible, 250); });
   window.visualViewport?.addEventListener("scroll", fitChat);
 }
 chatInput.addEventListener("input", () => {
