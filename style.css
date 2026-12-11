@@ -270,7 +270,7 @@ footer { position: relative; z-index: 1; text-align: center; color: var(--muted)
   html:has(body.hint-on) { scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 110px); }
   /* Запас под страницей: поле внизу страницы можно поднять над клавиатурой */
   body.kb, body.kb.hint-on { padding-bottom: 60vh; }
-  html:has(body.kb) { scroll-padding-bottom: 16px; }
+  html:has(body.kb) { scroll-padding-bottom: 16px; scroll-behavior: auto; }
   .sheet { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: 20px 20px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 }
 
