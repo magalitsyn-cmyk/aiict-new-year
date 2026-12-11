@@ -418,6 +418,15 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
     assert.equal(jelly.taker, null, "слот без хозяина"); assert.equal(jelly.cat, "salad", "неизвестная категория → первая");
     r = await call("feast.add", { token: maria, kind: "buy", title: "Хлеб", qty: "2 батона" });
     const bread = r.items.find((x) => x.title === "Хлеб"); assert.equal(bread.taker, null, "покупка без отметки — свободна");
+    assert.equal(bread.cat, "other", "покупка без категории → «Другое»");
+    assert.equal(r.items.find((x) => x.title === "Мандарины").cat, "snack", "стартовая покупка — со своей категорией");
+    r = await call("feast.add", { token: maria, kind: "buy", title: "Шампанское", cat: "alco" });
+    const champ = r.items.find((x) => x.title === "Шампанское"); assert.equal(champ.cat, "alco", "категория «Алкоголь»");
+    r = await call("feast.edit", { token: maria, id: champ.id, title: "Шампанское брют" });
+    assert.equal(r.items.find((x) => x.id === champ.id).cat, "alco", "правка без категории её не сбрасывает");
+    r = await call("feast.add", { token: maria, kind: "cook", title: "Пунш", cat: "alco", take: false });
+    assert.equal(r.items.find((x) => x.title === "Пунш").cat, "salad", "у блюд категории «Алкоголь» нет");
+    await call("feast.delete", { token: maria, id: champ.id }); await call("feast.delete", { token: maria, id: r.items.find((x) => x.title === "Пунш").id });
     r = await call("feast.add", { token: maria, kind: "party", title: "Что-то" }); assert.equal(r.status, 400);
     r = await call("feast.add", { token: maria, kind: "buy", title: "x" }); assert.equal(r.status, 400, "пустое название");
     r = await call("feast.take", { token: oleg, id: seedCook.id }); assert.equal(r.items.find((x) => x.id === seedCook.id).taker, "Сидоров-Белый Олег");

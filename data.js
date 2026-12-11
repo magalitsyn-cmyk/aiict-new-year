@@ -48,17 +48,23 @@
     { id: "sweet", emoji: "🍰", name: "Сладкое" },
     { id: "drink", emoji: "🧃", name: "Напитки" },
   ];
+  // Категории «Нужно купить»: те же, плюс алкоголь и «Другое» (посуда, салфетки…)
+  const FEAST_BUY_CATS = [
+    ...FEAST_CATS,
+    { id: "alco", emoji: "🍾", name: "Алкоголь" },
+    { id: "other", emoji: "🛍️", name: "Другое" },
+  ];
   // Стартовый список: блюда из программы финала ждут, кто их возьмёт, покупки — кто купит
   const FEAST_SEED = [
     { kind: "cook", cat: "salad", title: "Оливье в стаканчиках" },
     { kind: "cook", cat: "salad", title: "Шуба в рюмках" },
     { kind: "cook", cat: "snack", title: "Бутерброды со шпротами" },
-    { kind: "buy", title: "Детское шампанское", qty: "6 бутылок" },
-    { kind: "buy", title: "Мандарины", qty: "3 кг" },
-    { kind: "buy", title: "Одноразовые стаканчики и рюмки", qty: "по 50 шт." },
-    { kind: "buy", title: "Одноразовые тарелки и вилки", qty: "по 50 шт." },
-    { kind: "buy", title: "Салфетки", qty: "3 пачки" },
-    { kind: "buy", title: "Сок и вода", qty: "по 4 л" },
+    { kind: "buy", cat: "drink", title: "Детское шампанское", qty: "6 бутылок" },
+    { kind: "buy", cat: "snack", title: "Мандарины", qty: "3 кг" },
+    { kind: "buy", cat: "other", title: "Одноразовые стаканчики и рюмки", qty: "по 50 шт." },
+    { kind: "buy", cat: "other", title: "Одноразовые тарелки и вилки", qty: "по 50 шт." },
+    { kind: "buy", cat: "other", title: "Салфетки", qty: "3 пачки" },
+    { kind: "buy", cat: "drink", title: "Сок и вода", qty: "по 4 л" },
   ];
   // Перенос отметок «Буду участвовать» после сдвига событий (версия 2: «Рифмоплёт» встал на 4 декабря,
   // остальные события сдвинулись на рабочий день, «Открытки от руки» 28 декабря убраны)
@@ -183,7 +189,7 @@
 
   const data = { YEAR, DM, SN, WEEKS, DAYS, VOTE_RESULTS_DAY, LETTERS_OPEN_DAY, KIDS_DAY, KIDS_REVEAL_TIME, QUIZ_DAY, QUIZ_END_TIME, QUIZ_DQ, KINO_DAY, KINO_END_TIME, KOMPL_DAY,
     OSCAR_DAY, OSCAR_RESULTS_DAY, OSCAR_NOMS, DARTS_DAY, DARTS_THROWS, DARTS_MAX,
-    FEAST_DAY, FEAST_LOCK, FEAST_CATS, FEAST_SEED,
+    FEAST_DAY, FEAST_LOCK, FEAST_CATS, FEAST_BUY_CATS, FEAST_SEED,
     RHYME_DAY, RHYME_OPEN_DAY, RHYME_GAP, BOARD_DAY, BOARD_RESULTS_DAY, RHYME_FIRST, DAY_MOVES_V, moveJoined,
     FLAKES_DAY, FLAKES_RESULTS_HOUR, FLAKES_RESULTS_MIN, ALBUM_RESULTS };
   if (typeof module !== "undefined" && module.exports) module.exports = data;
