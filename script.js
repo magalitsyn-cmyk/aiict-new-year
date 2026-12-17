@@ -106,7 +106,7 @@ function saveSession() { session ? store.set("aiict-session", session) : store.d
 let authMode = "login";
 const AUTH_HINTS = {
   login: "Введите свой PIN-код — он работает на любом телефоне и компьютере.",
-  register: "Укажите настоящие фамилию и имя: по ним вас узнают коллеги в чате и при голосовании. Придумайте PIN-код из 6 цифр — дальше вы будете входить только по нему или по биометрии.",
+  register: "Укажите настоящие фамилию и имя: по ним вас узнают коллеги в чате и при голосовании. Придумайте PIN-код из 6 цифр — дальше вы будете входить только по нему или по биометрии. Аккаунт заработает, когда заявку одобрит администратор.",
 };
 function setAuthMode(m) {
   authMode = m;
@@ -117,6 +117,7 @@ function setAuthMode(m) {
   $("#pinNote").textContent = m === "login" ? "" : "(6 цифр)";
   $('#authForm [name="pin"]').autocomplete = m === "login" ? "current-password" : "new-password";
   $("#authError").textContent = "";
+  $("#authOk").textContent = "";
 }
 function showAuth(message) {
   setAuthMode("login");
@@ -158,10 +159,18 @@ $("#authForm").addEventListener("submit", async (e) => {
   if (!reg && !/^\d{4,6}$/.test(pin)) return (err.textContent = "Введите PIN-код"), f.pin.focus();
   if (reg && pin !== f.pin2.value.trim()) return (err.textContent = "PIN-коды не совпадают"), f.pin2.focus();
   err.textContent = "";
+  $("#authOk").textContent = "";
   const btn = $("#authSubmit");
   btn.disabled = true;
   try {
-    finishLogin(await api(authMode, reg ? { last, first, pin } : { pin }));
+    const res = await api(authMode, reg ? { last, first, pin } : { pin });
+    if (res.pending) {
+      f.reset();
+      setAuthMode("login");
+      $("#authOk").textContent = `Заявка на регистрацию (${res.name}) отправлена администратору. Когда её одобрят, войдите по своему PIN-коду.`;
+      return;
+    }
+    finishLogin(res);
     const saved = store.get("aiict-passkey", null);
     // С временным PIN сначала смена PIN, биометрию предложим после неё
     if (!session.user.mustChange && (!saved || saved.uid !== session.user.id)) offerBiometrics();
@@ -2665,6 +2674,27 @@ function renderAdmin() {
   const list = q ? all.filter((u) => norm(u.name).includes(q)) : all;
   $("#adminCount").textContent = `Зарегистрировано: ${all.length} · проголосовали: ${all.filter((u) => u.voted).length} · написали письмо: ${all.filter((u) => u.letter).length} · комплимент по жребию: ${all.filter((u) => u.kompl).length} · «Оскар»: ${all.filter((u) => u.oscar).length}`;
   const me = session.user.id;
+  const reqRow = (r, rejected) => `
+    <div class="panel u-row">
+      <div>
+        <div class="u-name">${esc(r.name)}</div>
+        <div class="u-meta">
+          ${rejected ? `<span class="tag warn">отклонена${r.decidedAt ? ` ${fmtDate(r.decidedAt)}` : ""}</span>` : `<span class="tag info">ждёт решения</span>`}
+          ${r.at ? `<span class="tag">заявка ${fmtDate(r.at)}</span>` : ""}
+          ${rejected && r.reason ? `<span class="tag">причина: ${esc(r.reason)}</span>` : ""}
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" data-r="approve" data-id="${esc(r.id)}">✓ Одобрить</button>
+        ${rejected ? `<button class="btn secondary" data-r="drop" data-id="${esc(r.id)}">Убрать</button>`
+          : `<button class="btn danger-btn" data-r="reject" data-id="${esc(r.id)}">Отклонить</button>`}
+      </div>
+    </div>`;
+  const pend = adminState.pending || [], rej = adminState.rejected || [];
+  $("#adminRequests").innerHTML = (pend.length
+    ? `<h3 class="admin-h">Заявки на регистрацию: ${pend.length}</h3>${pend.map((r) => reqRow(r, false)).join("")}`
+    : `<p class="muted small">Новых заявок на регистрацию нет.</p>`)
+    + (rej.length ? `<details class="admin-rejected"><summary class="muted small">Отклонённые заявки: ${rej.length}</summary>${rej.map((r) => reqRow(r, true)).join("")}</details>` : "");
   $("#adminBody").innerHTML = list.length ? list.map((u) => `
     <div class="panel u-row">
       <div>
@@ -2695,7 +2725,7 @@ $("#adminBody").addEventListener("click", async (e) => {
   const out = $("#adminResult");
   const isMe = u.id === session.user.id;
   if (b.dataset.a === "reset" && !confirm(`Сбросить PIN-код: ${u.name}?\n\nСтарый PIN перестанет работать, все входы ${isMe ? "(включая этот) " : ""}завершатся.`)) return;
-  if (b.dataset.a === "delete" && !confirm(`Удалить пользователя ${u.name}?\n\nВместе с ним удалятся его голос и письмо Деду Морозу. Сообщения в чате останутся. Отменить нельзя.`)) return;
+  if (b.dataset.a === "delete" && !confirm(`Удалить пользователя ${u.name}?\n\nВместе с ним удалятся его голоса, письма, фото, стикеры, песни и результаты в конкурсах — победители пересчитаются. Сообщения в чате останутся. Отменить нельзя.`)) return;
   b.disabled = true;
   try {
     if (b.dataset.a === "reset") {
@@ -2712,6 +2742,47 @@ $("#adminBody").addEventListener("click", async (e) => {
     } else if (b.dataset.a === "delete") {
       await api("admin.delete", { id: u.id });
       out.innerHTML = `<p class="ok center">✓ ${esc(u.name)} удалён(а)</p>`;
+    }
+    await loadAdmin();
+  } catch (x) {
+    out.innerHTML = `<p class="error center">${esc(x.message)}</p>`;
+    b.disabled = false;
+  }
+});
+
+$("#adminRequests").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-r]");
+  if (!b) return;
+  const all = [...(adminState.pending || []), ...(adminState.rejected || [])];
+  const r = all.find((x) => x.id === b.dataset.id);
+  if (!r) return;
+  const out = $("#adminResult");
+  const act = b.dataset.r;
+  let reason = "";
+  if (act === "reject") {
+    reason = prompt(`Отклонить заявку: ${r.name}?\n\nУкажите причину — человек увидит её при попытке войти (можно оставить пустой).`, "");
+    if (reason === null) return;
+  }
+  if (act === "drop" && !confirm(`Убрать отклонённую заявку: ${r.name}?\n\nЧеловек больше не увидит причину отказа и сможет подать заявку заново.`)) return;
+  b.disabled = true;
+  try {
+    if (act === "approve") {
+      const res = await api("admin.approve", { id: r.id });
+      out.innerHTML = res.pin
+        ? `<section class="panel pin-card" role="status">
+            <p><b>${esc(res.name)}</b> зарегистрирован(а), но его PIN-код успели занять. Временный PIN:</p>
+            <p class="pin">${esc(res.pin)}</p>
+            <p class="muted small">Передайте его лично. При входе человек сам задаст новый PIN.</p>
+            <button class="btn secondary" id="pinCardClose">Готово</button>
+          </section>`
+        : `<p class="ok center">✓ ${esc(res.name)}: заявка одобрена, можно входить по своему PIN-коду</p>`;
+      $("#pinCardClose")?.addEventListener("click", () => { out.innerHTML = ""; });
+    } else if (act === "reject") {
+      await api("admin.reject", { id: r.id, reason: reason.trim() });
+      out.innerHTML = `<p class="ok center">Заявка ${esc(r.name)} отклонена</p>`;
+    } else {
+      await api("admin.dropRequest", { id: r.id });
+      out.innerHTML = `<p class="ok center">Заявка ${esc(r.name)} убрана</p>`;
     }
     await loadAdmin();
   } catch (x) {

@@ -4,13 +4,28 @@ const assert = require("assert");
 const crypto = require("crypto");
 process.env.NOW_OVERRIDE = "2026-12-10T09:00:00+03:00";
 process.env.SANTA_SECRET = "test-santa-secret";
-const { handler } = require("./index.js");
+const { handler, _internal } = require("./index.js");
 const store = require("./store.js");
-const call = async (action, data = {}, ip = "1.1.1.1") => {
+const raw = async (action, data = {}, ip = "1.1.1.1") => {
   const r = await handler({ httpMethod: "POST", body: JSON.stringify({ action, ...data }), requestContext: { identity: { sourceIp: ip } } });
   return { status: r.statusCode, ...JSON.parse(r.body) };
 };
+// Регистрация в проверках ниже: заявка сразу одобряется и человек входит по своему PIN-коду
+const call = async (action, data = {}, ip) => {
+  const r = await raw(action, data, ip);
+  if (action !== "register" || !r.pending) return r;
+  for (const p of await store.query("pending")) if (p.status === "pending") await _internal.adminApprove({ sk: "test" }, { id: p.sk });
+  return raw("login", { pin: data.pin }, ip);
+};
 (async () => {
+  // Аккаунт из списка удалённых организаторами исчезает при первом запросе, вместе с результатом викторины
+  await store.put({ pk: "user", sk: "t-loo|t-loo", last: "T-loo", first: "Т-loo", salt: "00", hash: "00", joined: [] });
+  await store.put({ pk: "kino", sk: "t-loo|t-loo", done: true, score: 10, ms: 72800, qs: [], answers: [] });
+  await raw("config");
+  assert.equal(await store.get("user", "t-loo|t-loo"), null, "удалённый организаторами аккаунт убран");
+  assert.equal(await store.get("kino", "t-loo|t-loo"), null, "его результат викторины убран");
+  assert.deepEqual((await store.get("config", "purge")).done, ["T-loo T-loo"]);
+
   let r = await call("register", { last: " иванов ", first: "иван", pin: "123456" });
   assert.equal(r.status, 200); assert.equal(r.user.name, "Иванов Иван");
   const ivan = r.token;
@@ -336,6 +351,37 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   r = await ac("register", { last: "Новый", first: "Тест", pin: "909090" }); assert.equal(r.status, 200, "PIN удалённого освобождён");
   r = await ac("admin.resetPin", { token: admin, id: "нет|такого" }); assert.equal(r.status, 404);
 
+  // Регистрация через одобрение администратора
+  r = await raw("register", { last: "Заявкин", first: "Пётр", pin: "717171" }, "3.3.3.3");
+  assert.equal(r.pending, true); assert.equal(r.token, undefined, "до одобрения входа нет");
+  r = await raw("register", { last: "Заявкин", first: "Пётр", pin: "727272" }, "3.3.3.3"); assert.equal(r.status, 409, "заявка уже подана");
+  r = await raw("register", { last: "Другой", first: "Человек", pin: "717171" }, "3.3.3.3"); assert.equal(r.status, 422, "PIN из заявки занят");
+  r = await raw("login", { pin: "717171" }, "3.3.3.3"); assert.equal(r.status, 403); assert.match(r.error, /не одобрена/);
+  r = await raw("admin.users", { token: ivan }); assert.equal(r.status, 403);
+  r = await raw("admin.approve", { token: ivan, id: "заявкин|петр" }); assert.equal(r.status, 403, "одобряет только администратор");
+  r = await ac("admin.users", { token: admin });
+  assert.deepEqual(r.pending.map((x) => x.name), ["Заявкин Пётр"]); assert.ok(!r.users.some((x) => x.id === "заявкин|петр"));
+  assert.ok(!JSON.stringify(r.pending).match(/hash|salt|pinKey/));
+  r = await ac("admin.reject", { token: admin, id: "заявкин|петр", reason: "  Не  сотрудник Центра " }); assert.equal(r.ok, true);
+  r = await raw("login", { pin: "717171" }, "3.3.3.3"); assert.equal(r.status, 403); assert.match(r.error, /отклонил.*Причина: Не сотрудник Центра/);
+  r = await ac("admin.users", { token: admin }); assert.equal(r.pending.length, 0); assert.equal(r.rejected[0].reason, "Не сотрудник Центра");
+  // Повторная заявка после отказа — снова на рассмотрении; одобренный входит со своим PIN-кодом
+  r = await raw("register", { last: "Заявкин", first: "Пётр", pin: "717171" }, "3.3.3.3"); assert.equal(r.pending, true);
+  r = await ac("admin.users", { token: admin }); assert.equal(r.pending.length, 1); assert.equal(r.rejected.length, 0);
+  r = await ac("admin.approve", { token: admin, id: "заявкин|петр" }); assert.equal(r.ok, true); assert.equal(r.pin, undefined);
+  r = await raw("login", { pin: "717171" }, "3.3.3.3"); assert.equal(r.user.name, "Заявкин Пётр");
+  r = await ac("admin.approve", { token: admin, id: "заявкин|петр" }); assert.equal(r.status, 404, "заявки больше нет");
+  r = await raw("register", { last: "Заявкин", first: "Пётр", pin: "737373" }, "3.3.3.3"); assert.equal(r.status, 409, "уже зарегистрирован");
+  // PIN-код отклонённой заявки свободен для другого человека; заявку можно убрать совсем
+  r = await raw("register", { last: "Отказов", first: "Иван", pin: "747474" }, "3.3.3.3");
+  await ac("admin.reject", { token: admin, id: "отказов|иван" });
+  r = await raw("register", { last: "Новенький", first: "Сергей", pin: "747474" }, "3.3.3.3"); assert.equal(r.pending, true, "PIN отклонённой заявки свободен");
+  r = await raw("login", { pin: "747474" }, "3.3.3.3"); assert.match(r.error, /не одобрена/, "это уже заявка Новенького");
+  r = await ac("admin.users", { token: admin }); assert.equal(r.rejected.length, 0, "отклонённая заявка заменена");
+  r = await ac("admin.dropRequest", { token: admin, id: "новенький|сергей" }); assert.equal(r.ok, true);
+  r = await raw("login", { pin: "747474" }, "3.3.3.3"); assert.match(r.error, /Неверный/);
+  await ac("admin.delete", { token: admin, id: "заявкин|петр" });
+
   // Доска итогов: стикеры всегда анонимные, 3 хлопка на человека, кубок и автор победителя в день итогов
   const nowBefore = process.env.NOW_OVERRIDE;
   process.env.NOW_OVERRIDE = "2026-12-14T23:59:00+03:00";
@@ -401,6 +447,15 @@ const call = async (action, data = {}, ip = "1.1.1.1") => {
   await call("board.add", { token: tmp2, text: "Уйду со стикером" });
   await ac("admin.delete", { token: admin, id: "стикерный|тест" });
   r = await call("board.list", { token: ivan }); assert.ok(!r.stickers.some((s) => s.text === "Уйду со стикером"), "стикеры удалённого убраны");
+  const tmp4 = (await ac("register", { last: "Хлопающий", first: "Тест", pin: "939393" })).token;
+  r = await call("board.add", { token: maria, text: "Мой стикер для хлопка" });
+  const clapSt = r.stickers.find((x) => x.text === "Мой стикер для хлопка").id;
+  r = await call("board.clap", { token: tmp4, id: clapSt }); assert.equal(r.stickers.find((x) => x.id === clapSt).claps, 1);
+  await store.put({ pk: "photo", sk: "0000000000001-del", uid: "хлопающий|тест", name: "Хлопающий Тест", key: "photos/x.jpg", ready: true, at: 1 });
+  await ac("admin.delete", { token: admin, id: "хлопающий|тест" });
+  r = await call("board.list", { token: maria }); assert.equal(r.stickers.find((x) => x.id === clapSt).claps, 0, "хлопок удалённого снят");
+  assert.equal(await store.get("photo", "0000000000001-del"), null, "фото удалённого убраны");
+  await call("board.delete", { token: maria, id: clapSt });
   process.env.NOW_OVERRIDE = nowBefore;
 
   // «Новогодний стол»: стартовый список, свои блюда, «беру» / «куплено», права и закрытие в день финала

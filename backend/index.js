@@ -122,8 +122,13 @@ async function setPin(u, pin) {
   try { await store.put({ pk: "pin", sk: key, uid: u.sk }, { ifNotExists: true }); }
   catch (e) {
     if (e.code !== "EXISTS") throw e;
-    // Запись индекса осталась от удалённого пользователя или старого PIN — владельца у этого PIN нет
-    if ((await store.get("pin", key))?.uid !== u.sk) await store.put({ pk: "pin", sk: key, uid: u.sk });
+    // Запись индекса осталась от удалённого пользователя или старого PIN — владельца у этого PIN нет.
+    // Но PIN из заявки на регистрацию, которая ждёт решения, занят
+    const idx = await store.get("pin", key);
+    if (idx?.uid !== u.sk) {
+      if ((await store.get("pending", idx.uid))?.status === "pending") return false;
+      await store.put({ pk: "pin", sk: key, uid: u.sk });
+    }
   }
   if (u.pinKey && u.pinKey !== key) await store.del("pin", u.pinKey);
   u.salt = crypto.randomBytes(16).toString("hex");
@@ -142,36 +147,67 @@ async function changePin(u, { old, pin }, ip) {
   return { user: publicUser(u) };
 }
 
+// Регистрация — только заявка: аккаунт появляется, когда её одобрит администратор (запись pending, sk = id).
+// PIN-код из заявки сразу занимает место в индексе: по нему человек узнаёт решение при попытке входа.
+// Администраторы (переменная ADMINS) регистрируются сразу — иначе одобрять было бы некому.
+const regTaken = (last, first) => `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`;
 async function register({ last, first, pin }, ip) {
   last = cleanName(last, "фамилию"); first = cleanName(first, "имя"); pin = checkPin(pin, { strict: true });
   await rateCheck(ip);
   const sk = userId(last, first);
-  if (await store.get("user", sk)) fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+  if (await store.get("user", sk)) fail(409, regTaken(last, first));
+  const prev = await store.get("pending", sk);
+  if (prev?.status === "pending") fail(409, `Заявка на имя ${last} ${first} уже подана и ждёт одобрения администратора`);
   const { key, found } = await findByPin(pin);
+  const idx = await store.get("pin", key);
+  // PIN-код из отклонённой заявки свободен: прежнюю заявку заменяет новая
+  const idxPending = idx && !found.length && idx.uid !== sk ? await store.get("pending", idx.uid) : null;
+  if (idxPending?.status === "rejected") { await store.del("pending", idxPending.sk); await store.del("pin", key); }
   try {
     if (found.length) { const e = new Error("exists"); e.code = "EXISTS"; throw e; }
-    await store.put({ pk: "pin", sk: key, uid: sk }, { ifNotExists: true });
+    // Повторная заявка после отказа с тем же PIN-кодом: запись индекса уже наша
+    if (idx?.uid === sk) await store.put({ pk: "pin", sk: key, uid: sk });
+    else await store.put({ pk: "pin", sk: key, uid: sk }, { ifNotExists: true });
   } catch (e) {
     if (e.code !== "EXISTS") throw e;
     await rateFail(ip);
     fail(422, "Этот PIN-код уже занят. Придумайте другой");
   }
+  if (prev?.pinKey && prev.pinKey !== key) await store.del("pin", prev.pinKey);
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { pk: "user", sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, joined: [], jv: D.DAY_MOVES_V, sv: 0, at: Date.now() };
+  const base = { sk, last, first, salt, hash: hashPin(pin, salt), pinKey: key, at: Date.now() };
+  if (!ADMINS.has(sk)) {
+    await store.put({ pk: "pending", ...base, status: "pending" });
+    console.log(`registration request: ${sk}`);
+    // Администраторам — push о новой заявке (не ждём доставки дольше обычного)
+    await withDeadline(sendPush((x) => ADMINS.has(x.uid), { title: "Новая заявка на регистрацию",
+      body: `${last} ${first} ждёт одобрения`, url: SITE + "#admin", tag: "aiict-pending" }).catch(() => {}), PUSH_DEADLINE);
+    return { pending: true, name: `${last} ${first}` };
+  }
+  const u = { pk: "user", ...base, joined: [], jv: D.DAY_MOVES_V, sv: 0 };
   try { await store.put(u, { ifNotExists: true }); }
   catch (e) {
     await store.del("pin", key);
-    if (e.code === "EXISTS") fail(409, `${last} ${first} уже зарегистрирован(а). Перейдите на вкладку «Вход» и введите свой PIN-код`);
+    if (e.code === "EXISTS") fail(409, regTaken(last, first));
     throw e;
   }
   return newSession(u);
+}
+
+// По PIN-коду не нашёлся участник — может быть, это заявка: сообщаем, что с ней
+async function pendingByPin(key, pin) {
+  const idx = await store.get("pin", key);
+  const p = idx && (await store.get("pending", idx.uid));
+  if (!p || !pinMatches(p, pin)) return;
+  if (p.status === "rejected") fail(403, `Администратор отклонил заявку на регистрацию${p.reason ? `. Причина: ${p.reason}` : ""}`);
+  fail(403, "Заявка на регистрацию ещё не одобрена администратором. Попробуйте войти позже");
 }
 
 async function login({ pin }, ip) {
   pin = checkPin(pin);
   await rateCheck(ip);
   const { key, found } = await findByPin(pin);
-  if (!found.length) { await rateFail(ip); fail(403, "Неверный PIN-код"); }
+  if (!found.length) { await pendingByPin(key, pin); await rateFail(ip); fail(403, "Неверный PIN-код"); }
   if (found.length > 1) fail(409, "Такой PIN-код у нескольких участников. Напишите организаторам, чтобы его сменить");
   const u = found[0];
   if (!u.pinKey) {
@@ -1472,7 +1508,11 @@ async function adminUsers() {
   const wrote = new Set(letters.map(letterOwner));
   // Комплимент: только «обязательный написан» — кому и что, не видно
   const komplDone = new Set(draws.filter((d) => kompls.some((c) => c.sk === komplKey(d.sk, d.to))).map((d) => d.sk));
+  const pending = await store.query("pending");
+  const req = (p) => ({ id: p.sk, name: displayName(p), at: p.at || null, ...(p.reason ? { reason: p.reason } : {}), ...(p.decidedAt ? { decidedAt: p.decidedAt } : {}) });
   return {
+    pending: pending.filter((p) => p.status === "pending").map(req).sort((a, b) => a.at - b.at),
+    rejected: pending.filter((p) => p.status === "rejected").map(req).sort((a, b) => (b.decidedAt || 0) - (a.decidedAt || 0)),
     users: users.map((u) => ({
       id: u.sk, name: displayName(u), at: u.at || null, admin: isAdmin(u) || undefined,
       mustChange: !!u.mustChange || undefined,
@@ -1485,6 +1525,55 @@ async function targetUser(id) {
   if (!u) fail(404, "Пользователь не найден");
   return u;
 }
+async function targetPending(id) {
+  const p = await store.get("pending", String(id || ""));
+  if (!p) fail(404, "Заявка не найдена");
+  return p;
+}
+// Одобрение заявки: появляется аккаунт с тем PIN-кодом, который человек задал при регистрации
+async function adminApprove(admin, { id }) {
+  const p = await targetPending(id);
+  if (await store.get("user", p.sk)) { await store.del("pending", p.sk); fail(409, `${displayName(p)} уже зарегистрирован(а)`); }
+  // PIN-код могли занять, пока заявка ждала (например, сбросом PIN другому участнику): тогда при входе
+  // по нему нашлись бы двое — одобряем с временным PIN, его нужно будет передать человеку
+  const idx = await store.get("pin", p.pinKey);
+  const u = { pk: "user", sk: p.sk, last: p.last, first: p.first, salt: p.salt, hash: p.hash, pinKey: p.pinKey,
+    joined: [], jv: D.DAY_MOVES_V, sv: 0, at: Date.now() };
+  let pin = null;
+  if (idx && idx.uid !== p.sk) {
+    delete u.pinKey;
+    for (let i = 0; ; i++) {
+      if (i >= 20) fail(500, "Не удалось подобрать свободный PIN-код, попробуйте ещё раз");
+      pin = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+      if (await setPin(u, pin)) break;
+    }
+    u.mustChange = true;
+  } else if (!idx) await store.put({ pk: "pin", sk: p.pinKey, uid: p.sk });
+  await store.put(u);
+  await store.del("pending", p.sk);
+  console.log(`admin ${admin.sk}: approved ${p.sk}`);
+  return { ok: true, name: displayName(u), ...(pin ? { pin } : {}) };
+}
+// Отказ: заявка остаётся с причиной — человек увидит её, когда попробует войти по своему PIN-коду.
+// Повторная заявка (или регистрация другого человека с тем же PIN) заменяет отклонённую
+async function adminReject(admin, { id, reason }) {
+  const p = await targetPending(id);
+  const r = String(reason || "").trim().replace(/\s+/g, " ");
+  if (r.length > 300) fail(400, "Причина длиннее 300 символов");
+  await store.put({ ...p, status: "rejected", reason: r || null, decidedAt: Date.now(), by: admin.sk });
+  console.log(`admin ${admin.sk}: rejected ${p.sk}`);
+  return { ok: true, name: displayName(p) };
+}
+// Убрать заявку совсем (например, отклонённую): имя и PIN-код освобождаются
+async function adminDropRequest(admin, { id }) {
+  const p = await targetPending(id);
+  const idx = p.pinKey && (await store.get("pin", p.pinKey));
+  if (idx?.uid === p.sk) await store.del("pin", p.pinKey);
+  await store.del("pending", p.sk);
+  console.log(`admin ${admin.sk}: dropped request ${p.sk}`);
+  return { ok: true };
+}
+
 // Новый временный PIN (6 цифр, уникальный): старые входы на всех устройствах завершаются,
 // при входе попросим сменить PIN. Вход по биометрии на устройствах человека продолжает работать.
 async function adminResetPin(admin, { id }) {
@@ -1502,13 +1591,25 @@ async function adminResetPin(admin, { id }) {
   return { pin, name: displayName(u) };
 }
 // Удаление учётной записи вместе с голосом, письмом, комплиментами, песней, стикерами, PIN-кодом, биометрией и push-подписками (сообщения в чате остаются)
+// Итоги конкурсов (викторины, голосования, фотоконкурсы, дартс, доска, «Угадай, кто это») считаются на лету
+// по оставшимся записям, поэтому после удаления победители пересчитываются сами.
 async function adminDelete(admin, { id }) {
   const u = await targetUser(id);
   if (u.sk === admin.sk) fail(400, "Нельзя удалить самого себя");
-  const [subs, creds, songs, kid, kompls, stickers, letters, feast] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
-    store.query("kompl"), store.query("sticker"), store.query("letter"), store.query("feast")]);
+  await removeUser(u);
+  console.log(`admin ${admin.sk}: deleted ${u.sk}`);
+  return { ok: true };
+}
+async function removeUser(u) {
+  const [subs, creds, songs, kid, kompls, stickers, letters, feast, photos] = await Promise.all([store.query("sub"), store.query("cred"), store.query("song"), store.get("kid", u.sk),
+    store.query("kompl"), store.query("sticker"), store.query("letter"), store.query("feast"), store.query("photo")]);
   const mine = (list) => list.filter((x) => x.uid === u.sk);
   if (kid?.key) await photoStorage.remove(kid.key);
+  // Фото в альбомах и конкурсах: файлы и записи (голоса за них перестают считаться)
+  for (const p of mine(photos)) {
+    await photoStorage.remove(p.key).catch(() => {});
+    await photoStorage.remove(thumbKey(p.sk)).catch(() => {});
+  }
   await Promise.all([store.del("vote", u.sk), ...letters.filter((l) => letterOwner(l) === u.sk).map((l) => store.del("letter", l.sk)), store.del("photovote", u.sk), store.del("treevote", u.sk), store.del("flakevote", u.sk),
     store.del("kid", u.sk), store.del("kidguess", u.sk), store.del("quiz", u.sk), store.del("kino", u.sk), store.del("oscar", u.sk), store.del("darts", u.sk), store.del("kdraw", u.sk),
     ...kompls.filter((x) => x.from === u.sk || x.to === u.sk).map((x) => store.del("kompl", x.sk)),
@@ -1517,10 +1618,36 @@ async function adminDelete(admin, { id }) {
     ...mine(feast).map((x) => store.del("feast", x.sk)),
     ...feast.filter((x) => x.uid !== u.sk && x.taker === u.sk).map(({ taker, takerName, done, ...x }) => store.put(x)),
     ...(u.pinKey ? [store.del("pin", u.pinKey)] : []),
+    ...mine(photos).map((x) => store.del("photo", x.sk)),
+    // Хлопки удалённого на чужих стикерах снимаем
+    ...stickers.filter((x) => x.uid !== u.sk && (x.claps || []).includes(u.sk)).map((x) => store.put({ ...x, claps: x.claps.filter((c) => c !== u.sk) })),
     ...mine(subs).map((x) => store.del("sub", x.sk)), ...mine(creds).map((x) => store.del("cred", x.sk))]);
   await store.del("user", u.sk);
-  console.log(`admin ${admin.sk}: deleted ${u.sk}`);
-  return { ok: true };
+}
+
+// Аккаунты, удалённые по решению организаторов: если такой есть в базе — удаляем при первом запросе к функции.
+// Сверяем имя без учёта регистра и с заменой похожих кириллических букв на латинские. Выполняется один раз:
+// отметка в config/purge, чтобы повторно одобренная заявка с тем же именем не удалилась снова.
+const REMOVED_USERS = ["T-loo T-loo"];
+const LOOKALIKE = { а: "a", в: "b", е: "e", ё: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x" };
+const foldName = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim().replace(/[авеёкмнорстух]/g, (c) => LOOKALIKE[c]);
+let purgeChecked = false;
+async function purgeRemoved() {
+  if (purgeChecked) return;
+  const mark = (await store.get("config", "purge")) || { pk: "config", sk: "purge", done: [] };
+  const todo = REMOVED_USERS.filter((n) => !mark.done.includes(n));
+  if (todo.length) {
+    const users = await store.query("user");
+    for (const n of todo) {
+      for (const u of users.filter((x) => foldName(displayName(x)) === foldName(n) && !ADMINS.has(x.sk))) {
+        await removeUser(u);
+        console.log(`purged ${u.sk}`);
+      }
+      mark.done.push(n);
+    }
+    await store.put(mark);
+  }
+  purgeChecked = true;
 }
 
 /* ===== Ответы нейросети (вызывает GitHub Actions) ===== */
@@ -1656,6 +1783,7 @@ async function budgetDelete(u, { id }) {
 /* ===== Маршрутизация ===== */
 async function route(req, ip) {
   const a = req.action;
+  await purgeRemoved();
   if (a === "config") return { vapidPublicKey: (await getVapid()).publicKey, resultsAt: RESULTS_AT, now: now().getTime() };
   if (a === "register") return register(req, ip);
   if (a === "login") return login(req, ip);
@@ -1680,6 +1808,9 @@ async function route(req, ip) {
     case "admin.users": requireAdmin(u); return adminUsers();
     case "admin.resetPin": requireAdmin(u); return adminResetPin(u, req);
     case "admin.delete": requireAdmin(u); return adminDelete(u, req);
+    case "admin.approve": requireAdmin(u); return adminApprove(u, req);
+    case "admin.reject": requireAdmin(u); return adminReject(u, req);
+    case "admin.dropRequest": requireAdmin(u); return adminDropRequest(u, req);
     case "vote.get": return voteGet(u);
     case "vote.set": return voteSet(u, req);
     case "oscar.get": return oscarGet(u);
@@ -1772,4 +1903,4 @@ module.exports.handler = async (event) => {
     return { statusCode: e.status || 500, headers: HEADERS, body: JSON.stringify({ error: e instanceof HttpError ? e.message : "Ошибка сервера, попробуйте ещё раз" }) };
   }
 };
-module.exports._internal = { dailyPush, feastReminders, dayPushPayload, tally, presign };
+module.exports._internal = { adminApprove, dailyPush, feastReminders, dayPushPayload, tally, presign };

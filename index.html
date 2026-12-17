@@ -421,6 +421,9 @@
     <div class="narrow">
       <section class="panel intro">
         <h2 class="view-title">Пользователи</h2>
+        <p>Новые участники попадают сюда только после вашего одобрения: заявки на регистрацию — вверху списка.
+          Отклоняя заявку, можно указать причину — человек увидит её, когда попробует войти.
+          Кнопка <b>«Удалить»</b> убирает участника вместе с его голосами, фото и результатами — итоги конкурсов пересчитываются.</p>
         <p>Если коллега забыл PIN-код, нажмите <b>«Сбросить PIN»</b> и передайте ему новый временный PIN лично.
           После входа приложение попросит придумать свой. Все прежние входы этого человека на других устройствах завершатся.</p>
         <p class="muted small">Видно только, голосовал ли человек и писал ли письмо, — но не за кого и не что.</p>
@@ -431,6 +434,8 @@
       </div>
       <p class="muted small" id="adminCount"></p>
       <div id="adminResult"></div>
+      <div id="adminRequests"></div>
+      <h3 class="admin-h">Участники</h3>
       <div id="adminBody"></div>
     </div>
   </div>
@@ -479,6 +484,7 @@
           <input name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password">
         </label>
         <p class="error" id="authError" role="alert"></p>
+        <p class="ok" id="authOk" role="status"></p>
         <button class="btn wide" id="authSubmit">Войти</button>
       </form>
     </div>

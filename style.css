@@ -611,6 +611,10 @@ body.kb .tabbar, body.kb .ios-hint, body.kb .ptr, body.kb .dm-walk { display: no
 .u-row .u-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .u-row .row .btn { padding: 8px 12px; font-size: .9rem; }
 .tag { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .08); color: var(--muted); }
+.admin-h { font-size: 1rem; margin: 16px 0 8px; }
+.admin-rejected { margin: 8px 0 4px; }
+.admin-rejected summary { cursor: pointer; margin-bottom: 8px; }
+#authOk:empty { display: none; }
 .tag.warn { background: rgba(255, 138, 138, .15); color: #ff8a8a; }
 .tag.info { background: rgba(255, 200, 80, .15); color: var(--gold); }
 .pin-card { text-align: center; border: 2px solid var(--gold); margin-bottom: 12px; }
